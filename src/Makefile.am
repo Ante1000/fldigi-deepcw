@@ -13,7 +13,7 @@ if WANT_FLARQ
 endif
 
 # The BUILD_* variables are defined in build.m4
-fldigi_CPPFLAGS = -DBUILD_FLDIGI -DLOCALEDIR=\"$(localedir)\" @FLDIGI_BUILD_CPPFLAGS@ -DPKGDATADIR=\"$(pkgdatadir)\"
+fldigi_CPPFLAGS = -I$(srcdir)/deepcw -DBUILD_FLDIGI -DLOCALEDIR=\"$(localedir)\" @FLDIGI_BUILD_CPPFLAGS@ -DPKGDATADIR=\"$(pkgdatadir)\"
 fldigi_CXXFLAGS = @FLDIGI_BUILD_CXXFLAGS@
 fldigi_CFLAGS = @FLDIGI_BUILD_CFLAGS@
 fldigi_LDFLAGS = @FLDIGI_BUILD_LDFLAGS@
@@ -513,6 +513,7 @@ fldigi_SOURCES += \
 	config_script/script_parsing.h \
 	contestia/contestia.cxx \
 	cw_rtty/cw.cxx \
+	deepcw/deepcw.cxx \
 	cw_rtty/fsk.cxx \
 	cw_rtty/morse.cxx \
 	cw_rtty/nanoIO.cxx \
@@ -775,6 +776,8 @@ EXTRA_fldigi_SOURCES += \
 	include/coordinate.h \
 	include/counties.h \
 	include/cw.h \
+	deepcw/deepcw.h \
+	deepcw/ort/onnxruntime_c_api.h \
 	include/data_io.h \
 	include/date.h \
 	include/debug.h \

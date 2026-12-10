@@ -3,6 +3,10 @@
 // (examples/python/decode_morse.py, MIT license).
 
 #include "deepcw.h"
+// MinGW lacks some of the SAL annotations used by the ONNX Runtime header
+#if defined(_WIN32) && !defined(_Frees_ptr_opt_)
+#  define _Frees_ptr_opt_
+#endif
 #include "ort/onnxruntime_c_api.h"
 
 #include <algorithm>

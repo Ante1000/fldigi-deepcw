@@ -84,6 +84,8 @@ enum CW_EVENT {
 	CW_QUERY_EVENT
 };
 
+namespace deepcw { class engine; }
+
 class cw : public modem {
 
 #define CLRCOUNT 16
@@ -106,6 +108,11 @@ protected:
 	double		agc_peak;		// threshold for tone detection 
 
 	bool		use_matched_filter;
+
+	deepcw::engine	*dcw;			// DeepCW neural decoder (optional)
+	bool		dcw_tried;
+	bool		deepcw_active();
+	void		deepcw_feed(const double *buf, int len);
 
 	double		upper_threshold;
 	double		lower_threshold;

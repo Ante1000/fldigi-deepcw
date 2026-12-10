@@ -540,6 +540,9 @@
         ELEM_(bool, CWmfilt, "CWMFILT",                                                 \
               "Matched Filter in use",                                                  \
               false)                                                                    \
+        ELEM_(bool, CWdeepcw, "CWDEEPCW",                                               \
+              "DeepCW neural network decoder (400-1200 Hz model, needs onnxruntime)",   \
+              false)                                                                    \
         ELEM_(bool, CWuseSOMdecoding, "CWUSESOMDECODING",                               \
               "Self Organizing Map decoding",                                           \
               false)                                                                    \

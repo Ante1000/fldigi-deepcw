@@ -2557,6 +2557,13 @@ static void cb_sldrCWbandwidth(Fl_Value_Slider2* o, void*) {
 progdefaults.changed = true;
 }
 
+Fl_Check_Button *btnCWdeepcw=(Fl_Check_Button *)0;
+
+static void cb_btnCWdeepcw(Fl_Check_Button* o, void*) {
+  progdefaults.CWdeepcw = o->value();
+progdefaults.changed = true;
+}
+
 Fl_Check_Button *btnCWmfilt=(Fl_Check_Button *)0;
 
 static void cb_btnCWmfilt(Fl_Check_Button* o, void*) {
@@ -11420,6 +11427,12 @@ work!"));
           o->value(progdefaults.CWbandwidth);
           o->labelsize(FL_NORMAL_SIZE); o->textsize(FL_NORMAL_SIZE);
         } // Fl_Value_Slider2* sldrCWbandwidth
+        { Fl_Check_Button* o = btnCWdeepcw = new Fl_Check_Button(296, 52, 200, 18, _("DeepCW AI decoder"));
+          btnCWdeepcw->tooltip(_("Neural network (DeepCW) CW decoder; needs deepcw/model.onnx and onnxruntime. Works best with the tone at 400-1200 Hz."));
+          btnCWdeepcw->down_box(FL_DOWN_BOX);
+          btnCWdeepcw->callback((Fl_Callback*)cb_btnCWdeepcw);
+          o->value(progdefaults.CWdeepcw);
+        } // Fl_Check_Button* btnCWdeepcw
         { Fl_Check_Button* o = btnCWmfilt = new Fl_Check_Button(503, 113, 80, 20, _("Matched Filt\'"));
           btnCWmfilt->tooltip(_("Matched Filter bandwidth"));
           btnCWmfilt->down_box(FL_DOWN_BOX);

@@ -73,6 +73,12 @@
 
 #include "audio_alert.h"
 
+#include "deepcw.h"
+#include <sys/stat.h>
+#ifdef __WOE32__
+#  include <windows.h>
+#endif
+
 void start_cwio_thread();
 void stop_cwio_thread();
 
@@ -239,6 +245,7 @@ void cw::tx_init()
 
 void cw::rx_init()
 {
+	if (dcw) dcw->reset();
 	cw_receive_state = RS_IDLE;
 	smpl_ctr = 0;
 	cw_rr_current = 0;
@@ -290,6 +297,7 @@ void cw::init()
 }
 
 cw::~cw() {
+	if (dcw) delete dcw;
 	if (cw_FFT_filter) delete cw_FFT_filter;
 	if (bitfilter) delete bitfilter;
 	if (trackingfilter) delete trackingfilter;
@@ -298,6 +306,8 @@ cw::~cw() {
 
 cw::cw() : modem()
 {
+	dcw = 0;
+	dcw_tried = false;
 	cap |= CAP_BW;
 
 	mode = MODE_CW;
@@ -658,7 +668,11 @@ void cw::decode_stream(double value)
 	if (handle_event(CW_QUERY_EVENT, sc) == CW_SUCCESS) {
 		update_syncscope();
 		synchscope = 100;
-		if (progdefaults.CWuseSOMdecoding) {
+		if (progdefaults.CWdeepcw && dcw && dcw->loaded()) {
+			// text comes from the DeepCW decoder; the classic decoder only drives scope and WPM
+			cw_ptr = 0;
+			memset(cw_buffer, 0, sizeof(cw_buffer));
+		} else if (progdefaults.CWuseSOMdecoding) {
 			somc = find_winner(cw_buffer, two_dots);
 			if (!somc.empty())
 				for (size_t n = 0; n < somc.length(); n++)
@@ -716,6 +730,93 @@ void cw::rx_FFTprocess(const double *buf, int len)
 
 static bool cwprocessing = false;
 
+// ----------------------------------------------------------------------
+// DeepCW neural decoder (https://github.com/e04/deepcw-engine)
+// Files searched in: <fldigi home>/deepcw, <exe dir>/deepcw, PKGDATADIR/deepcw
+//   model.onnx, model.onnx.json and the onnxruntime library
+// ----------------------------------------------------------------------
+static bool deepcw_file_exists(const std::string &f)
+{
+	struct stat st;
+	return stat(f.c_str(), &st) == 0;
+}
+
+static std::string deepcw_exe_dir()
+{
+#ifdef __WOE32__
+	char path[MAX_PATH * 2];
+	DWORD n = GetModuleFileNameA(NULL, path, sizeof(path));
+	if (n == 0 || n >= sizeof(path)) return "";
+	std::string s(path, n);
+	size_t p = s.find_last_of("\\/");
+	return p == std::string::npos ? "" : s.substr(0, p + 1);
+#else
+	char path[4096];
+	ssize_t n = readlink("/proc/self/exe", path, sizeof(path) - 1);
+	if (n <= 0) return "";
+	std::string s(path, n);
+	size_t p = s.find_last_of('/');
+	return p == std::string::npos ? "" : s.substr(0, p + 1);
+#endif
+}
+
+static bool deepcw_locate(std::string &model, std::string &json, std::string &runtime)
+{
+	std::vector<std::string> dirs;
+	dirs.push_back(HomeDir + "deepcw/");
+	std::string exe = deepcw_exe_dir();
+	if (!exe.empty()) dirs.push_back(exe + "deepcw/");
+#ifdef PKGDATADIR
+	dirs.push_back(std::string(PKGDATADIR) + "/deepcw/");
+#endif
+	for (size_t i = 0; i < dirs.size(); i++) {
+		if (!deepcw_file_exists(dirs[i] + "model.onnx") || !deepcw_file_exists(dirs[i] + "model.onnx.json"))
+			continue;
+		model = dirs[i] + "model.onnx";
+		json = dirs[i] + "model.onnx.json";
+#ifdef __WOE32__
+		const char *lib = "onnxruntime.dll";
+#else
+		const char *lib = "libonnxruntime.so";
+#endif
+		if (deepcw_file_exists(dirs[i] + lib)) runtime = dirs[i] + lib;
+		else if (!exe.empty() && deepcw_file_exists(exe + lib)) runtime = exe + lib;
+		else runtime = lib;			// let the OS loader find it
+		return true;
+	}
+	return false;
+}
+
+bool cw::deepcw_active()
+{
+	if (!progdefaults.CWdeepcw) return false;
+	if (dcw && dcw->loaded()) return true;
+	if (dcw_tried) return false;
+	dcw_tried = true;
+	std::string model, json, runtime, err;
+	if (!deepcw_locate(model, json, runtime)) {
+		LOG_ERROR("DeepCW: model.onnx / model.onnx.json not found in %sdeepcw, next to the program, or in the data directory",
+			HomeDir.c_str());
+		return false;
+	}
+	if (!dcw) dcw = new deepcw::engine;
+	if (!dcw->load(model, json, runtime, err)) {
+		LOG_ERROR("DeepCW: %s", err.c_str());
+		return false;
+	}
+	LOG_INFO("DeepCW decoder loaded: %s", model.c_str());
+	return true;
+}
+
+void cw::deepcw_feed(const double *buf, int len)
+{
+	dcw->process(buf, len, samplerate, frequency);
+	std::string txt;
+	if (dcw->get_text(txt))
+		for (size_t n = 0; n < txt.length(); n++)
+			put_rx_char(txt[n], FTextBase::RECV);
+}
+
 int cw::rx_process(const double *buf, int len)
 {
 	if (use_paren != progdefaults.CW_use_paren ||
@@ -729,6 +830,9 @@ int cw::rx_process(const double *buf, int len)
 		return 0;
 
 	cwprocessing = true;
+
+	if (!progdefaults.CWdeepcw) dcw_tried = false;	// allow a retry after the user re-enables it
+	if (deepcw_active()) deepcw_feed(buf, len);
 
 	reset_rx_filter();
 

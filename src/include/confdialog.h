@@ -277,6 +277,7 @@ extern Fl_Check_Button *btnCWuseSOMdecoding;
 extern Fl_Check_Button *btnCWrcvTrack;
 extern Fl_Value_Slider2 *sldrCWbandwidth;
 extern Fl_Check_Button *btnCWmfilt;
+extern Fl_Check_Button *btnCWdeepcw;
 #include <FL/Fl_Value_Output.H>
 extern Fl_Value_Output *valCWrcvWPM;
 extern Fl_Progress *prgsCWrcvWPM;
