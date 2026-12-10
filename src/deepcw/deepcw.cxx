@@ -692,8 +692,12 @@ bool engine::load(const std::string &model_path, const std::string &json_path,
 	if (!p->lib.h) {
 #ifdef _WIN32
 		std::basic_string<ort_char> rp = to_ort_path(runtime_path);
-		p->lib.h = LoadLibraryW(rp.c_str());
-		if (!p->lib.h) { err = "cannot load " + runtime_path; return false; }
+		p->lib.h = LoadLibraryExW(rp.c_str(), NULL, LOAD_WITH_ALTERED_SEARCH_PATH);
+		if (!p->lib.h) {
+			err = "cannot load " + runtime_path + " (error " + std::to_string((int)GetLastError()) +
+			      "). onnxruntime.dll needs the Microsoft Visual C++ 2015-2022 x64 Redistributable.";
+			return false;
+		}
 		typedef const OrtApiBase *(ORT_API_CALL *getbase_t)(void);
 		getbase_t gb = (getbase_t)GetProcAddress(p->lib.h, "OrtGetApiBase");
 #else
