@@ -1,0 +1,812 @@
+// DeepCW neural CW decoder engine for fldigi.
+// C++ port of the reference decoder in https://github.com/e04/deepcw-engine
+// (examples/python/decode_morse.py, MIT license).
+
+#include "deepcw.h"
+#include "ort/onnxruntime_c_api.h"
+
+#include <algorithm>
+#include <cmath>
+#include <complex>
+#include <condition_variable>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <deque>
+#include <fstream>
+#include <limits>
+#include <mutex>
+#include <sstream>
+#include <thread>
+#include <vector>
+
+#ifdef _WIN32
+#  include <windows.h>
+#else
+#  include <dlfcn.h>
+#endif
+
+namespace deepcw {
+
+namespace {
+
+const double NOISE_LEVEL_MIN_RELATIVE_TO_PEAK = 1e-3;
+const double NOISE_LEVEL_MIN = 1e-5;
+const double MAX_SEGMENT_SECONDS = 12.0;
+const double MIN_PENDING_SECONDS = 2.0;
+const double STEP_SECONDS = 1.0;
+const double STITCH_LEFT_CONTEXT_SECONDS = 4.0;
+const double STITCH_FREEZE_GUARD_SECONDS = 2.0;
+const double STITCH_LEFT_RAMP_SECONDS = 2.0;
+const double STITCH_RIGHT_RAMP_SECONDS = 1.0;
+const int    STITCH_DILATION_FRAMES = 1;
+const int    WORD_BOUNDARY_BLANK_HOPS = 134;
+const double MIN_VIEW_WEIGHT = 1e-3;
+const float  UNCOVERED_LOG_PROB = -30.0f;
+
+const double TARGET_TONE_HZ = 800.0;      // centre of the model band (400..1200 Hz)
+
+// ---------------------------------------------------------------- metadata
+struct metadata {
+	std::vector<std::string> chars;
+	int blank_index;
+	int sample_rate;
+	int fft_length;
+	int win_length;
+	int hop_length;
+	int output_time_stride;
+	double min_hz, max_hz;
+	int freq_bins;
+	double noise_quantile;
+	int num_classes;
+	std::string input_name, output_name;
+	bool normalization_ok;
+};
+
+static bool json_find(const std::string &s, const char *key, size_t &pos)
+{
+	std::string k = std::string("\"") + key + "\"";
+	size_t f = s.find(k);
+	if (f == std::string::npos) return false;
+	f = s.find(':', f + k.size());
+	if (f == std::string::npos) return false;
+	pos = f + 1;
+	return true;
+}
+
+static bool json_num(const std::string &s, const char *key, double &v)
+{
+	size_t p;
+	if (!json_find(s, key, p)) return false;
+	char *end;
+	v = strtod(s.c_str() + p, &end);
+	return end != s.c_str() + p;
+}
+
+static bool json_str(const std::string &s, const char *key, std::string &v)
+{
+	size_t p;
+	if (!json_find(s, key, p)) return false;
+	size_t a = s.find('"', p);
+	if (a == std::string::npos) return false;
+	size_t b = s.find('"', a + 1);
+	if (b == std::string::npos) return false;
+	v = s.substr(a + 1, b - a - 1);
+	return true;
+}
+
+static bool parse_metadata(const std::string &s, metadata &m, std::string &err)
+{
+	double v;
+	size_t p;
+	if (!json_find(s, "chars", p)) { err = "metadata: no chars"; return false; }
+	size_t a = s.find('[', p), b = s.find(']', a);
+	// chars may contain ']' itself only if escaped as a string; our model has none. Parse quoted strings.
+	if (a == std::string::npos) { err = "metadata: bad chars"; return false; }
+	size_t i = a + 1;
+	for (;;) {
+		while (i < s.size() && s[i] != '"' && s[i] != ']') i++;
+		if (i >= s.size() || s[i] == ']') break;
+		i++;
+		std::string item;
+		while (i < s.size() && s[i] != '"') {
+			if (s[i] == '\\' && i + 1 < s.size()) i++;
+			item += s[i++];
+		}
+		i++;
+		m.chars.push_back(item);
+	}
+	(void)b;
+#define NUM(field, key, type) if (!json_num(s, key, v)) { err = std::string("metadata: missing ") + key; return false; } m.field = (type)v;
+	NUM(blank_index, "blank_index", int)
+	NUM(sample_rate, "sample_rate", int)
+	NUM(fft_length, "fft_length", int)
+	NUM(hop_length, "hop_length", int)
+	NUM(min_hz, "spectrogram_min_freq_hz", double)
+	NUM(max_hz, "spectrogram_max_freq_hz", double)
+	NUM(freq_bins, "spectrogram_frequency_bins", int)
+	NUM(num_classes, "num_classes", int)
+#undef NUM
+	m.win_length = m.fft_length;
+	if (json_num(s, "win_length", v)) m.win_length = (int)v;
+	m.output_time_stride = json_num(s, "output_time_stride", v) ? (int)v : 1;
+	m.noise_quantile = json_num(s, "noise_level_quantile", v) ? v : 0.9;
+	if (!json_str(s, "onnx_input_name", m.input_name)) m.input_name = "spectrogram";
+	if (!json_str(s, "onnx_output_name", m.output_name)) m.output_name = "log_probs";
+	std::string norm;
+	json_str(s, "normalization", norm);
+	m.normalization_ok = norm.compare(0, 7, "noise_q") == 0 &&
+		norm.size() >= 6 && norm.compare(norm.size() - 6, 6, "_log1p") == 0;
+	if (!m.normalization_ok) { err = "metadata: unsupported normalization '" + norm + "'"; return false; }
+	if (m.win_length != m.fft_length) { err = "metadata: win_length != fft_length unsupported"; return false; }
+	if ((m.fft_length & (m.fft_length - 1)) != 0) { err = "metadata: fft_length not power of 2"; return false; }
+	if ((int)m.chars.size() + 1 > m.num_classes && (int)m.chars.size() > m.num_classes) { err = "metadata: chars/classes mismatch"; return false; }
+	return true;
+}
+
+// ---------------------------------------------------------------- FFT / spectrogram
+static void fft(std::vector<std::complex<float> > &x)
+{
+	const size_t n = x.size();
+	for (size_t i = 1, j = 0; i < n; i++) {
+		size_t bit = n >> 1;
+		for (; j & bit; bit >>= 1) j ^= bit;
+		j ^= bit;
+		if (i < j) std::swap(x[i], x[j]);
+	}
+	for (size_t len = 2; len <= n; len <<= 1) {
+		double ang = -2.0 * M_PI / (double)len;
+		std::complex<float> wl((float)cos(ang), (float)sin(ang));
+		for (size_t i = 0; i < n; i += len) {
+			std::complex<double> w(1.0, 0.0);
+			std::complex<double> wld(cos(ang), sin(ang));
+			for (size_t k = 0; k < len / 2; k++) {
+				std::complex<float> wf((float)w.real(), (float)w.imag());
+				std::complex<float> u = x[i + k], v = x[i + k + len / 2] * wf;
+				x[i + k] = u + v;
+				x[i + k + len / 2] = u - v;
+				w *= wld;
+			}
+		}
+		(void)wl;
+	}
+}
+
+static int reflect_index(int i, int n)
+{
+	// numpy 'reflect' padding (edge not repeated)
+	if (n == 1) return 0;
+	int period = 2 * (n - 1);
+	i %= period;
+	if (i < 0) i += period;
+	return i < n ? i : period - i;
+}
+
+// returns frames*bins row-major spectrogram (normalized); frames set. false if audio too short.
+static bool audio_to_spectrogram(const float *audio, int len, const metadata &m,
+                                 std::vector<float> &out, int &frames)
+{
+	const int N = m.fft_length, hop = m.hop_length;
+	if (len < N) return false;
+	const double bin_hz = (double)m.sample_rate / N;
+	const int start_bin = (int)ceil(m.min_hz / bin_hz);
+	const int stop_bin = (int)floor(m.max_hz / bin_hz) + 1;
+	const int bins = stop_bin - start_bin;
+	if (bins != m.freq_bins) return false;
+
+	const int pad = N / 2;
+	const int plen = len + 2 * pad;
+	frames = 1 + (plen - N) / hop;
+	out.assign((size_t)frames * bins, 0.f);
+
+	std::vector<float> window(N);
+	for (int i = 0; i < N; i++) window[i] = (float)(0.5 - 0.5 * cos(2.0 * M_PI * i / N)); // periodic hann
+
+	std::vector<std::complex<float> > buf(N);
+	for (int f = 0; f < frames; f++) {
+		int s = f * hop;
+		for (int i = 0; i < N; i++) {
+			int idx = reflect_index(s + i - pad, len);
+			buf[i] = std::complex<float>(audio[idx] * window[i], 0.f);
+		}
+		fft(buf);
+		for (int b = 0; b < bins; b++)
+			out[(size_t)f * bins + b] = std::abs(buf[start_bin + b]);
+	}
+
+	// normalise: noise level estimated from quantile (Rayleigh), then log1p
+	std::vector<float> sorted(out);
+	size_t qi = (size_t)floor(m.noise_quantile * (double)(sorted.size() - 1));
+	std::nth_element(sorted.begin(), sorted.begin() + qi, sorted.end());
+	float qv = sorted[qi];
+	float peak = *std::max_element(out.begin(), out.end());
+	double rayleigh = sqrt(-2.0 * log(1.0 - m.noise_quantile));
+	double noise = std::max(std::max((double)qv / rayleigh, (double)peak * NOISE_LEVEL_MIN_RELATIVE_TO_PEAK), NOISE_LEVEL_MIN);
+	for (size_t i = 0; i < out.size(); i++)
+		out[i] = (float)log1p((double)out[i] / (float)noise);
+	return true;
+}
+
+// ---------------------------------------------------------------- stitcher
+struct span { int ch; int start, end; };
+
+struct lane_text { std::string text; bool prepend_space; };
+
+static float smoothstep(double v)
+{
+	double t = std::min(1.0, std::max(0.0, v));
+	return (float)(t * t * (3.0 - 2.0 * t));
+}
+
+static void log_softmax_row(float *v, int n)
+{
+	float peak = v[0];
+	for (int i = 1; i < n; i++) peak = std::max(peak, v[i]);
+	double sum = 0;
+	for (int i = 0; i < n; i++) sum += exp((double)v[i] - peak);
+	float lse = peak + (float)log(sum);
+	for (int i = 0; i < n; i++) v[i] -= lse;
+}
+
+class stitcher {
+public:
+	explicit stitcher(const metadata &md) : m(md)
+	{
+		class_count = m.num_classes;
+		blank = m.blank_index;
+		space_index = -1;
+		for (size_t i = 0; i < m.chars.size(); i++) if (m.chars[i] == " ") space_index = (int)i;
+		hop = m.hop_length * m.output_time_stride;
+		fps = (double)m.sample_rate / hop;
+		max_segment_samples = (int)(MAX_SEGMENT_SECONDS * m.sample_rate);
+		left_context_frames = (int)floor(STITCH_LEFT_CONTEXT_SECONDS * m.sample_rate / hop + 0.5);
+		freeze_guard_frames = (int)floor(STITCH_FREEZE_GUARD_SECONDS * m.sample_rate / hop + 0.5);
+		word_boundary_frames = (WORD_BOUNDARY_BLANK_HOPS + m.output_time_stride - 1) / m.output_time_stride;
+		reset();
+	}
+
+	void reset()
+	{
+		row_base = 0; sums.clear(); weights.clear();
+		covered_end = frozen_end = committed_end = 0;
+		prev_symbol = 0; blank_frames = 0; has_committed = false;
+	}
+
+	int hop_length() const { return hop; }
+	int max_seg_samples() const { return max_segment_samples; }
+	int context_start_frame() const { return std::max(0, frozen_end - left_context_frames); }
+	int window_start_frame(long end_sample) const
+	{
+		long a = (long)ceil((double)(end_sample - max_segment_samples) / hop);
+		return (int)std::max((long)context_start_frame(), a);
+	}
+
+	void add_window(int start_frame, std::vector<float> &logits, int frame_count, bool is_final)
+	{
+		if (frame_count <= 0) {
+			if (is_final) frozen_end = covered_end;
+			return;
+		}
+		int end_frame = start_frame + frame_count;
+		ensure_rows(end_frame);
+		// log_softmax + dilation (max over +-radius, blank kept)
+		const int C = class_count;
+		for (int f = 0; f < frame_count; f++) log_softmax_row(&logits[(size_t)f * C], C);
+		std::vector<float> dil((size_t)frame_count * C);
+		for (int f = 0; f < frame_count; f++) {
+			for (int c = 0; c < C; c++) {
+				float mx = -std::numeric_limits<float>::infinity();
+				for (int o = -STITCH_DILATION_FRAMES; o <= STITCH_DILATION_FRAMES; o++) {
+					int g = f + o;
+					if (g < 0 || g >= frame_count) continue;
+					mx = std::max(mx, logits[(size_t)g * C + c]);
+				}
+				dil[(size_t)f * C + c] = mx;
+			}
+			dil[(size_t)f * C + blank] = logits[(size_t)f * C + blank];
+			log_softmax_row(&dil[(size_t)f * C], C);
+		}
+		for (int f = std::max(0, frozen_end - start_frame); f < frame_count; f++) {
+			double left = (start_frame == 0) ? 1e30 : f / fps;
+			double right = is_final ? 1e30 : (frame_count - 1 - f) / fps;
+			float w = (float)std::max(MIN_VIEW_WEIGHT,
+				(double)smoothstep(left / STITCH_LEFT_RAMP_SECONDS) * smoothstep(right / STITCH_RIGHT_RAMP_SECONDS));
+			size_t row = (size_t)(start_frame + f - row_base);
+			for (int c = 0; c < C; c++) sums[row * C + c] += w * dil[(size_t)f * C + c];
+			weights[row] += w;
+		}
+		covered_end = std::max(covered_end, end_frame);
+		if (is_final) frozen_end = covered_end;
+		else frozen_end = std::max(frozen_end, end_frame - freeze_guard_frames);
+	}
+
+	// returns committed text (may be empty)
+	bool take(bool final, lane_text &committed)
+	{
+		int start_frame = committed_end;
+		if (covered_end - start_frame <= 0) return false;
+
+		bool starts_word = !has_committed || prev_symbol == 2;
+		std::vector<span> spans;
+		std::vector<int> argmax;
+		decode_ctc_greedy(read_scores(start_frame, covered_end), spans, argmax);
+		for (size_t i = 0; i < spans.size(); i++) { spans[i].start += start_frame; spans[i].end += start_frame; }
+
+		double commit_limit = final ? 1e30 : (double)frozen_end;
+		size_t committed_count = 0;
+		for (size_t i = 0; i < spans.size(); i++) {
+			if ((double)(spans[i].end + 1) >= commit_limit) break;
+			if (!is_space(spans[i].ch)) committed_count = i + 1;
+		}
+
+		bool got = false;
+		if (committed_count > 0) {
+			std::vector<span> head(spans.begin(), spans.begin() + committed_count);
+			committed = to_lane_text(head, starts_word);
+			has_committed = true;
+			committed_end = spans[committed_count - 1].end + 1;
+			prev_symbol = 1;
+			blank_frames = 0;
+			got = true;
+		}
+
+		double next_start = 1e30;
+		for (size_t i = committed_count; i < spans.size(); i++)
+			if (!is_space(spans[i].ch)) { next_start = spans[i].start; break; }
+		double lim = std::min(final ? (double)covered_end : (double)frozen_end, next_start) - 1;
+		int release_end = (int)lim;
+		int ps = prev_symbol, bf = blank_frames;
+		int frame = committed_end;
+		while (frame < release_end) {
+			if (argmax[frame - start_frame] == space_index) { ps = 2; bf = 0; }
+			else bf++;
+			frame++;
+		}
+		if (release_end > committed_end) {
+			prev_symbol = ps; blank_frames = bf;
+			committed_end = release_end;
+		}
+		drop_rows_before(committed_end);
+		return got;
+	}
+
+private:
+	bool is_space(int ch) const { return ch >= 0 && ch < (int)m.chars.size() && m.chars[ch] == " "; }
+
+	lane_text to_lane_text(const std::vector<span> &spans, bool prepend)
+	{
+		lane_text r; r.prepend_space = prepend;
+		bool pending = false, has_out = false;
+		for (size_t i = 0; i < spans.size(); i++) {
+			if (is_space(spans[i].ch)) {
+				if (!has_out) r.prepend_space = true; else pending = true;
+				continue;
+			}
+			if (pending) { r.text += ' '; pending = false; }
+			r.text += m.chars[spans[i].ch];
+			has_out = true;
+		}
+		return r;
+	}
+
+	void decode_ctc_greedy(const std::vector<float> &scores, std::vector<span> &spans, std::vector<int> &argmax)
+	{
+		const int C = class_count;
+		int frame_count = (int)(scores.size() / C);
+		argmax.resize(frame_count);
+		for (int f = 0; f < frame_count; f++) {
+			int best = 0;
+			for (int c = 1; c < C; c++) if (scores[(size_t)f * C + c] > scores[(size_t)f * C + best]) best = c;
+			argmax[f] = best;
+		}
+		std::vector<int> idx(argmax);
+		if (space_index >= 0) {
+			int previous = (prev_symbol == 1) ? -2 : (prev_symbol == 2 ? space_index : -1);
+			int f = 0;
+			while (f < frame_count) {
+				if (idx[f] != blank) { previous = idx[f]; f++; continue; }
+				int run_start = f;
+				while (f < frame_count && idx[f] == blank) f++;
+				int following = f < frame_count ? idx[f] : -1;
+				int run_length = f - run_start + (run_start == 0 ? blank_frames : 0);
+				if (run_length >= word_boundary_frames && previous != -1 && previous != space_index &&
+				    following >= 0 && following != space_index)
+					for (int k = run_start; k < f; k++) idx[k] = space_index;
+			}
+		}
+		int previous_index = -1;
+		int active = -1;
+		for (int f = 0; f < frame_count; f++) {
+			int index = idx[f];
+			if (index == blank) { previous_index = -1; active = -1; continue; }
+			if (index == previous_index) { if (active >= 0) spans[active].end = f; continue; }
+			previous_index = index;
+			if (index >= (int)m.chars.size()) { active = -1; continue; }
+			span s; s.ch = index; s.start = s.end = f;
+			spans.push_back(s);
+			active = (int)spans.size() - 1;
+		}
+	}
+
+	std::vector<float> read_scores(int start_frame, int end_frame)
+	{
+		const int C = class_count;
+		int n = end_frame - start_frame;
+		std::vector<float> scores((size_t)n * C, UNCOVERED_LOG_PROB);
+		for (int f = 0; f < n; f++) scores[(size_t)f * C + blank] = 0.f;
+		for (int f = 0; f < n; f++) {
+			size_t row = (size_t)(start_frame + f - row_base);
+			if (row < weights.size() && weights[row] > 0)
+				for (int c = 0; c < C; c++) scores[(size_t)f * C + c] = sums[row * C + c] / weights[row];
+		}
+		return scores;
+	}
+
+	void ensure_rows(int end_frame)
+	{
+		long missing = (long)end_frame - row_base - (long)weights.size();
+		if (missing <= 0) return;
+		sums.resize(sums.size() + (size_t)missing * class_count, 0.f);
+		weights.resize(weights.size() + (size_t)missing, 0.f);
+	}
+
+	void drop_rows_before(int frame)
+	{
+		long drop = std::min((long)frame - row_base, (long)weights.size());
+		if (drop <= 0) return;
+		sums.erase(sums.begin(), sums.begin() + (size_t)drop * class_count);
+		weights.erase(weights.begin(), weights.begin() + drop);
+		row_base += (int)drop;
+	}
+
+	const metadata &m;
+	int class_count, blank, space_index, hop;
+	double fps;
+	int max_segment_samples, left_context_frames, freeze_guard_frames, word_boundary_frames;
+	int row_base;
+	std::vector<float> sums, weights;
+	int covered_end, frozen_end, committed_end;
+	int prev_symbol;			// 0 none, 1 char, 2 space
+	int blank_frames;
+	bool has_committed;
+};
+
+// ---------------------------------------------------------------- ONNX runtime (dynamic)
+struct ort_lib {
+#ifdef _WIN32
+	HMODULE h;
+#else
+	void *h;
+#endif
+	const OrtApi *api;
+	ort_lib() : h(0), api(0) {}
+};
+
+#ifdef _WIN32
+typedef wchar_t ort_char;
+static std::basic_string<ort_char> to_ort_path(const std::string &s)
+{
+	int n = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, 0, 0);
+	std::wstring w(n > 0 ? n - 1 : 0, L'\0');
+	if (n > 1) MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, &w[0], n);
+	return w;
+}
+#else
+typedef char ort_char;
+static std::basic_string<ort_char> to_ort_path(const std::string &s) { return s; }
+#endif
+
+} // anonymous namespace
+
+// ================================================================ engine impl
+struct engine::impl {
+	ort_lib lib;
+	OrtEnv *env;
+	OrtSession *session;
+	OrtMemoryInfo *meminfo;
+	metadata md;
+	stitcher *st;
+	bool is_loaded;
+
+	// input conditioning (tone shift + resampler)
+	double in_phase;
+	std::vector<double> hist;		// raw input history (for resampler)
+	double out_pos;				// next output sample position (in hist index units)
+	long hist_base;				// absolute index of hist[0]
+	int cur_in_rate;
+
+	// shared audio buffer @ model rate
+	std::mutex mtx;
+	std::condition_variable cv;
+	std::vector<float> audio;
+	long audio_base;			// absolute sample index of audio[0]
+	long total_samples;
+	long next_end;
+	bool stop, final_req, idle;
+	std::deque<std::string> out_text;
+	bool transcript_nonempty;
+	std::thread worker;
+	unsigned generation;
+
+	impl() : env(0), session(0), meminfo(0), st(0), is_loaded(false), in_phase(0), out_pos(0), hist_base(0),
+		cur_in_rate(0), audio_base(0), total_samples(0), next_end(0), stop(false), final_req(false), idle(true),
+		transcript_nonempty(false), generation(0) {}
+
+	void reset_locked()
+	{
+		audio.clear(); audio_base = 0; total_samples = 0;
+		next_end = (long)(MIN_PENDING_SECONDS * md.sample_rate);
+		hist.clear(); hist_base = 0; out_pos = 0; in_phase = 0;
+		if (st) st->reset();
+		transcript_nonempty = false;
+		out_text.clear();
+		generation++;
+	}
+
+	bool run_model(const std::vector<float> &spec, int frames, std::vector<float> &logits, int &out_frames)
+	{
+		const OrtApi *a = lib.api;
+		int64_t shape[4] = { 1, 1, frames, md.freq_bins };
+		OrtValue *in = 0, *out = 0;
+		if (a->CreateTensorWithDataAsOrtValue(meminfo, (void *)spec.data(), spec.size() * sizeof(float),
+				shape, 4, ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, &in)) return false;
+		const char *in_names[1] = { md.input_name.c_str() };
+		const char *out_names[1] = { md.output_name.c_str() };
+		OrtStatus *s = a->Run(session, 0, in_names, &in, 1, out_names, 1, &out);
+		a->ReleaseValue(in);
+		if (s) { a->ReleaseStatus(s); return false; }
+		float *data = 0;
+		a->GetTensorMutableData(out, (void **)&data);
+		OrtTensorTypeAndShapeInfo *info = 0;
+		a->GetTensorTypeAndShape(out, &info);
+		size_t nd = 0;
+		a->GetDimensionsCount(info, &nd);
+		std::vector<int64_t> dims(nd);
+		a->GetDimensions(info, dims.data(), nd);
+		a->ReleaseTensorTypeAndShapeInfo(info);
+		// layout: [batch, time, class]
+		int T = nd >= 2 ? (int)dims[nd - 2] : 0;
+		int C = nd >= 1 ? (int)dims[nd - 1] : 0;
+		bool ok = (C == md.num_classes);
+		if (ok) { out_frames = T; logits.assign(data, data + (size_t)T * C); }
+		a->ReleaseValue(out);
+		return ok;
+	}
+
+	// run one window; audio window copied by caller
+	void run_window(const std::vector<float> &win, int start_frame, bool is_final)
+	{
+		std::vector<float> spec, logits;
+		int frames = 0, T = 0;
+		if (!audio_to_spectrogram(win.data(), (int)win.size(), md, spec, frames)) {
+			if (is_final) st->add_window(start_frame, logits, 0, true);
+			return;
+		}
+		if (!run_model(spec, frames, logits, T)) return;
+		st->add_window(start_frame, logits, T, is_final);
+		lane_text lt;
+		if (st->take(is_final, lt) && !lt.text.empty()) {
+			std::string t = (lt.prepend_space && transcript_nonempty ? " " : "") + lt.text;
+			transcript_nonempty = true;
+			std::lock_guard<std::mutex> g(mtx);
+			out_text.push_back(t);
+		}
+	}
+
+	void worker_loop()
+	{
+		std::unique_lock<std::mutex> lk(mtx);
+		for (;;) {
+			cv.wait(lk, [&] { return stop || final_req || total_samples >= next_end; });
+			if (stop) return;
+			unsigned gen = generation;
+			bool is_final_pass = false;
+			long end_sample;
+			if (total_samples >= next_end) {
+				end_sample = next_end;
+				next_end += (long)(STEP_SECONDS * md.sample_rate);
+			} else {
+				// finalize: loop windows until we reach the end of audio
+				is_final_pass = true;
+				end_sample = total_samples;
+			}
+			int start_frame;
+			long start_sample, ws;
+			std::vector<float> win;
+			if (!is_final_pass) {
+				start_frame = st->window_start_frame(end_sample);
+			} else {
+				start_frame = st->context_start_frame();
+				end_sample = std::min(total_samples, (long)start_frame * st->hop_length() + st->max_seg_samples());
+			}
+			bool last = is_final_pass && end_sample >= total_samples;
+			start_sample = (long)start_frame * st->hop_length();
+			ws = start_sample - audio_base;
+			if (ws < 0) ws = 0;
+			long we = end_sample - audio_base;
+			if (we > (long)audio.size()) we = (long)audio.size();
+			if (we > ws) win.assign(audio.begin() + ws, audio.begin() + we);
+			idle = false;
+			lk.unlock();
+			run_window(win, start_frame, last);
+			lk.lock();
+			if (gen == generation) {
+				// drop audio that can no longer be used
+				long keep_from = (long)st->context_start_frame() * st->hop_length();
+				if (keep_from > audio_base) {
+					long drop = std::min(keep_from - audio_base, (long)audio.size());
+					audio.erase(audio.begin(), audio.begin() + drop);
+					audio_base += drop;
+				}
+			}
+			if (last) { final_req = false; }
+			if (!final_req && total_samples < next_end) idle = true;
+			cv.notify_all();
+		}
+	}
+
+	void start() { stop = false; worker = std::thread(&impl::worker_loop, this); }
+	void shutdown()
+	{
+		if (worker.joinable()) {
+			{ std::lock_guard<std::mutex> g(mtx); stop = true; }
+			cv.notify_all();
+			worker.join();
+		}
+	}
+};
+
+engine::engine() : p(new impl) {}
+engine::~engine() { unload(); delete p; }
+
+bool engine::loaded() const { return p->is_loaded; }
+
+void engine::unload()
+{
+	if (!p->is_loaded) return;
+	p->shutdown();
+	const OrtApi *a = p->lib.api;
+	if (p->session) a->ReleaseSession(p->session);
+	if (p->meminfo) a->ReleaseMemoryInfo(p->meminfo);
+	if (p->env) a->ReleaseEnv(p->env);
+	p->session = 0; p->meminfo = 0; p->env = 0;
+	delete p->st; p->st = 0;
+	// keep library mapped (safe: other ORT threads may linger)
+	p->is_loaded = false;
+}
+
+bool engine::load(const std::string &model_path, const std::string &json_path,
+                  const std::string &runtime_path, std::string &err)
+{
+	unload();
+	std::ifstream jf(json_path.c_str(), std::ios::binary);
+	if (!jf) { err = "cannot open " + json_path; return false; }
+	std::stringstream ss; ss << jf.rdbuf();
+	p->md = metadata();
+	if (!parse_metadata(ss.str(), p->md, err)) return false;
+
+	if (!p->lib.h) {
+#ifdef _WIN32
+		std::basic_string<ort_char> rp = to_ort_path(runtime_path);
+		p->lib.h = LoadLibraryW(rp.c_str());
+		if (!p->lib.h) { err = "cannot load " + runtime_path; return false; }
+		typedef const OrtApiBase *(ORT_API_CALL *getbase_t)(void);
+		getbase_t gb = (getbase_t)GetProcAddress(p->lib.h, "OrtGetApiBase");
+#else
+		p->lib.h = dlopen(runtime_path.c_str(), RTLD_NOW | RTLD_LOCAL);
+		if (!p->lib.h) { err = std::string("cannot load ") + runtime_path + ": " + dlerror(); return false; }
+		typedef const OrtApiBase *(*getbase_t)(void);
+		getbase_t gb = (getbase_t)dlsym(p->lib.h, "OrtGetApiBase");
+#endif
+		if (!gb) { err = "OrtGetApiBase not found in " + runtime_path; return false; }
+		p->lib.api = gb()->GetApi(ORT_API_VERSION);
+		if (!p->lib.api) { err = "ONNX Runtime too old (need API v" + std::to_string(ORT_API_VERSION) + ")"; return false; }
+	}
+	const OrtApi *a = p->lib.api;
+	OrtStatus *s;
+	if ((s = a->CreateEnv(ORT_LOGGING_LEVEL_ERROR, "deepcw", &p->env))) { err = a->GetErrorMessage(s); a->ReleaseStatus(s); return false; }
+	OrtSessionOptions *so = 0;
+	a->CreateSessionOptions(&so);
+	a->SetIntraOpNumThreads(so, 2);
+	a->SetSessionGraphOptimizationLevel(so, ORT_ENABLE_ALL);
+	std::basic_string<ort_char> mp = to_ort_path(model_path);
+	s = a->CreateSession(p->env, mp.c_str(), so, &p->session);
+	a->ReleaseSessionOptions(so);
+	if (s) { err = a->GetErrorMessage(s); a->ReleaseStatus(s); a->ReleaseEnv(p->env); p->env = 0; p->session = 0; return false; }
+	a->CreateCpuMemoryInfo(OrtArenaAllocator, OrtMemTypeDefault, &p->meminfo);
+	p->st = new stitcher(p->md);
+	p->is_loaded = true;
+	{
+		std::lock_guard<std::mutex> g(p->mtx);
+		p->final_req = false;
+		p->reset_locked();
+	}
+	p->start();
+	return true;
+}
+
+void engine::reset()
+{
+	if (!p->is_loaded) return;
+	std::unique_lock<std::mutex> lk(p->mtx);
+	p->reset_locked();
+}
+
+void engine::process(const double *buf, int len, int in_rate, double tone_hz)
+{
+	if (!p->is_loaded || len <= 0 || in_rate <= 0) return;
+	impl &d = *p;
+	const double out_rate = d.md.sample_rate;
+
+	// 1. shift tone to the middle of the model band if it is out of band
+	double shift = 0;
+	if (tone_hz < d.md.min_hz + 100 || tone_hz > d.md.max_hz - 100) shift = tone_hz - TARGET_TONE_HZ;
+	if (d.cur_in_rate != in_rate) { d.hist.clear(); d.hist_base = 0; d.out_pos = 0; d.cur_in_rate = in_rate; }
+	size_t first = d.hist.size();
+	d.hist.resize(first + len);
+	if (shift != 0) {
+		double inc = 2.0 * M_PI * shift / in_rate;
+		for (int i = 0; i < len; i++) {
+			d.hist[first + i] = buf[i] * 2.0 * cos(d.in_phase);   // gain 2: keep one mixing product at unity
+			d.in_phase += inc;
+			if (d.in_phase > 2 * M_PI) d.in_phase -= 2 * M_PI;
+		}
+	} else {
+		for (int i = 0; i < len; i++) d.hist[first + i] = buf[i];
+	}
+
+	// 2. windowed-sinc resampler in_rate -> out_rate (cutoff 0.43*out_rate)
+	const double ratio = (double)in_rate / out_rate;			// input samples per output sample
+	const double fc = std::min(0.5, 0.43 * out_rate / in_rate);		// cycles / input sample
+	const int L = 24;
+	std::vector<float> produced;
+	for (;;) {
+		long c0 = (long)floor(d.out_pos);
+		if (c0 + L + 1 >= (long)d.hist.size()) break;
+		double acc = 0;
+		for (long k = c0 - L + 1; k <= c0 + L; k++) {
+			if (k < 0) continue;
+			double x = (double)k - d.out_pos;
+			double sinc = fabs(x) < 1e-9 ? 1.0 : sin(2 * M_PI * fc * x) / (2 * M_PI * fc * x);
+			double win = 0.5 + 0.5 * cos(M_PI * x / L);
+			acc += d.hist[k] * 2 * fc * sinc * win;
+		}
+		produced.push_back((float)acc);
+		d.out_pos += ratio;
+	}
+	// trim consumed history
+	long trim = (long)floor(d.out_pos) - L - 2;
+	if (trim > 0) {
+		d.hist.erase(d.hist.begin(), d.hist.begin() + trim);
+		d.out_pos -= trim;
+		d.hist_base += trim;
+	}
+	if (produced.empty()) return;
+
+	{
+		std::lock_guard<std::mutex> g(d.mtx);
+		d.audio.insert(d.audio.end(), produced.begin(), produced.end());
+		d.total_samples += (long)produced.size();
+	}
+	d.cv.notify_all();
+}
+
+bool engine::get_text(std::string &out)
+{
+	std::lock_guard<std::mutex> g(p->mtx);
+	if (p->out_text.empty()) return false;
+	out.clear();
+	while (!p->out_text.empty()) { out += p->out_text.front(); p->out_text.pop_front(); }
+	return true;
+}
+
+void engine::flush()
+{
+	if (!p->is_loaded) return;
+	std::unique_lock<std::mutex> lk(p->mtx);
+	p->final_req = true;
+	p->cv.notify_all();
+	p->cv.wait(lk, [&] { return p->idle && !p->final_req; });
+}
+
+} // namespace deepcw
