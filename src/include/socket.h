@@ -36,6 +36,7 @@
 #else
 #undef _WINSOCKAPI_
 #  include <winsock2.h>
+#  include <ws2tcpip.h>
 #  include <windows.h>
 #  ifndef ENOTCONN
 #  define ENOTCONN WSAENOTCONN
@@ -63,7 +64,7 @@ public:
 protected:
         const char* err_to_str(int e)
         {
-#if HAVE_GETADDRINFO
+#if HAVE_GETADDRINFO && !defined(__MINGW32__)
 		if (e < 0)
 			return gai_strerror(e);
 		else

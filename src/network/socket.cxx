@@ -38,7 +38,9 @@
 #  include <sys/select.h>
 #else
 #  include "compat.h"
-#define socklen_t int
+#  ifndef __MINGW32__
+#    define socklen_t int
+#  endif
 #endif
 
 #define DEFAULT_BUFFER_SIZE 1024
