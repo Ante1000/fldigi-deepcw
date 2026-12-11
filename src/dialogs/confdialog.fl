@@ -3176,14 +3176,6 @@ OFF - use Tx spot freq} xywh {406 88 186 21} down_box DOWN_BOX
     } {
       Fl_Text_Display txt_N3FJP_data {
         label {TCP/IP Data Stream}
-        Fl_Check_Button btnCWdeepcw {
-          label {DeepCW AI decoder}
-          callback {progdefaults.CWdeepcw = o->value();
-progdefaults.changed = true;
-deepcw_ui_apply();}
-          tooltip {Neural network (DeepCW) CW decoder; needs deepcw/model.onnx and onnxruntime. Works best with the tone at 400-1200 Hz.} xywh {296 52 200 18} down_box DOWN_BOX
-          code0 {o->value(progdefaults.CWdeepcw);}
-        }
         xywh {205 94 590 150} align 5
         code0 {Fl_Text_Buffer *txtbuffer = new Fl_Text_Buffer();}
         code1 {o->buffer(txtbuffer);}
@@ -3808,6 +3800,14 @@ progdefaults.changed = true;}
         Fl_Progress prgsCWrcvWPM {
           label {Rx WPM}
           tooltip {Tracked CW speed in WPM} xywh {275 79 200 19} color 49 selection_color 15
+        }
+        Fl_Check_Button btnCWdeepcw {
+          label {DeepCW AI decoder}
+          callback {progdefaults.CWdeepcw = o->value();
+progdefaults.changed = true;
+deepcw_ui_apply();}
+          tooltip {Neural network (DeepCW) CW decoder; needs deepcw/model.onnx and onnxruntime. Works best with the tone at 400-1200 Hz.} xywh {330 24 155 22} down_box DOWN_BOX
+          code0 {o->value(progdefaults.CWdeepcw);}
         }
         Fl_Check_Button btnCWrcvTrack {
           label {Track WPM}

@@ -11960,12 +11960,6 @@ Fl_Double_Window* ConfigureDialog() {
           txt_udp_address->align(Fl_Align(FL_ALIGN_LEFT));
           txt_udp_address->when(FL_WHEN_CHANGED);
           o->labelsize(FL_NORMAL_SIZE);
-        { Fl_Check_Button* o = btnCWdeepcw = new Fl_Check_Button(296, 52, 200, 18, _("DeepCW AI decoder"));
-          btnCWdeepcw->tooltip(_("Neural network (DeepCW) CW decoder; needs deepcw/model.onnx and onnxruntime. Works best with the tone at 400-1200 Hz."));
-          btnCWdeepcw->down_box(FL_DOWN_BOX);
-          btnCWdeepcw->callback((Fl_Callback*)cb_btnCWdeepcw);
-          o->value(progdefaults.CWdeepcw);
-        } // Fl_Check_Button* btnCWdeepcw
           o->value(progdefaults.udp_address.c_str());
         } // Fl_Input2* txt_udp_address
         { Fl_Input2* o = txt_udp_port = new Fl_Input2(286, 282, 76, 22, gettext("Port"));
@@ -12192,6 +12186,12 @@ Fl_Double_Window* ConfigureDialog() {
           prgsCWrcvWPM->color(FL_BACKGROUND_COLOR);
           prgsCWrcvWPM->selection_color(FL_SELECTION_COLOR);
         } // Fl_Progress* prgsCWrcvWPM
+        { Fl_Check_Button* o = btnCWdeepcw = new Fl_Check_Button(330, 24, 155, 22, _("DeepCW AI decoder"));
+          btnCWdeepcw->tooltip(_("Neural network (DeepCW) CW decoder; needs deepcw/model.onnx and onnxruntime. Works best with the tone at 400-1200 Hz."));
+          btnCWdeepcw->down_box(FL_DOWN_BOX);
+          btnCWdeepcw->callback((Fl_Callback*)cb_btnCWdeepcw);
+          o->value(progdefaults.CWdeepcw);
+        } // Fl_Check_Button* btnCWdeepcw
         { Fl_Check_Button* o = btnCWrcvTrack = new Fl_Check_Button(233, 108, 80, 20, gettext("Track WPM"));
           btnCWrcvTrack->tooltip(gettext("Automatic Rx speed tracking"));
           btnCWrcvTrack->down_box(FL_DOWN_BOX);
