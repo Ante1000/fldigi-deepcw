@@ -354,6 +354,13 @@ Fl_Button			*btnAltMacros2 = (Fl_Button *)0;
 Fl_Light_Button		*btnAFC = (Fl_Light_Button *)0;
 Fl_Light_Button		*btnSQL = (Fl_Light_Button *)0;
 Fl_Light_Button		*btnPSQL = (Fl_Light_Button *)0;
+// DeepCW controls (bottom bar, shown in place of AFC/SQL/PSQL while the DeepCW decoder is active)
+static Fl_Counter2	*cntDeepBW = (Fl_Counter2 *)0;
+static Fl_Counter2	*cntDeepDelay = (Fl_Counter2 *)0;
+static bool		deepcw_bar_on = false;
+static void deepcw_layout();
+static void cb_cntDeepBW(Fl_Widget *w, void *);
+static void cb_cntDeepDelay(Fl_Widget *w, void *);
 Fl_Box				*corner_box = (Fl_Box *)0;
 
 vumeter				*VuMeter = (vumeter *)0;
@@ -5201,10 +5208,11 @@ void UI_select()
 		btnSQL->position(rightof(btnAFC), Y);
 		btnPSQL->resize(rightof(btnSQL), Y, psm_width, btnPSQL->h());
 
-		if (progdefaults.show_psm_btn)
+		if (progdefaults.show_psm_btn && !deepcw_bar_on)
 			btnPSQL->show();
 		else
 			btnPSQL->hide();
+		deepcw_layout();
 
 		cntTxLevel->redraw();
 		WARNstatus->redraw();
@@ -5781,10 +5789,11 @@ UI_return:
 		btnSQL->position(rightof(btnAFC), Y);
 
 		btnPSQL->resize(rightof(btnSQL), Y, psm_width, btnPSQL->h());
-		if (progdefaults.show_psm_btn)
+		if (progdefaults.show_psm_btn && !deepcw_bar_on)
 			btnPSQL->show();
 		else
 			btnPSQL->hide();
+		deepcw_layout();
 
 		status_group->init_sizes();
 		status_group->redraw();
@@ -8326,6 +8335,28 @@ void create_fl_digi_main_WF_only() {
 			btnPSQL->value(progdefaults.kpsql_enabled);
 			btnPSQL->tooltip(_("Power Signal Monitor"));
 
+			cntDeepBW = new Fl_Counter2(btnAFC->x(), Y, bwAfcOnOff, Hstatus, "");
+			cntDeepBW->type(1);
+			cntDeepBW->minimum(100);
+			cntDeepBW->maximum(700);
+			cntDeepBW->step(50);
+			cntDeepBW->lstep(50);
+			cntDeepBW->value(progdefaults.CWdeepbw);
+			cntDeepBW->callback(cb_cntDeepBW);
+			cntDeepBW->tooltip(_("DeepAI: band filter width around the cursor (Hz).\nNarrower = rejects neighbouring stations, wider = tolerates a mis-placed cursor"));
+			cntDeepBW->hide();
+
+			cntDeepDelay = new Fl_Counter2(btnSQL->x(), Y, bwSqlOnOff, Hstatus, "");
+			cntDeepDelay->type(1);
+			cntDeepDelay->minimum(1);
+			cntDeepDelay->maximum(4);
+			cntDeepDelay->step(1);
+			cntDeepDelay->lstep(1);
+			cntDeepDelay->value(progdefaults.CWdeepdelay);
+			cntDeepDelay->callback(cb_cntDeepDelay);
+			cntDeepDelay->tooltip(_("DeepAI: decode delay in seconds.\nLonger = better accuracy (word spacing), text appears later"));
+			cntDeepDelay->hide();
+
 			Fl_Group::current()->resizable(VuMeter);
 
 		status_group->end();
@@ -8452,6 +8483,25 @@ void callback_set_metric(double metric)
 
 // Called whenever DeepCW is switched on/off or the CW modem starts: disables the controls that only
 // make sense for the classic decoder. Must run in the GUI thread (use deepcw_ui_update() elsewhere).
+static void cb_cntDeepBW(Fl_Widget *w, void *)
+{
+	progdefaults.CWdeepbw = (int)((Fl_Counter2 *)w)->value();
+	progdefaults.changed = true;
+}
+
+static void cb_cntDeepDelay(Fl_Widget *w, void *)
+{
+	progdefaults.CWdeepdelay = (int)((Fl_Counter2 *)w)->value();
+	progdefaults.changed = true;
+}
+
+static void deepcw_layout()
+{
+	if (!cntDeepBW || !cntDeepDelay) return;
+	cntDeepBW->resize(btnAFC->x(), btnAFC->y(), btnAFC->w(), btnAFC->h());
+	cntDeepDelay->resize(btnSQL->x(), btnSQL->y(), btnSQL->w(), btnSQL->h());
+}
+
 static void deepcw_ui_set_mode(trx_mode id)
 {
 	static bool applied = false;
@@ -8466,6 +8516,22 @@ static void deepcw_ui_set_mode(trx_mode id)
 		if (!classic_only[i]) continue;
 		if (on) classic_only[i]->deactivate();
 		else classic_only[i]->activate();
+	}
+	// bottom bar: DeepCW controls take the place of AFC / SQL / PSQL
+	deepcw_bar_on = on;
+	if (cntDeepBW && cntDeepDelay && btnAFC && btnSQL && btnPSQL) {
+		deepcw_layout();
+		if (on) {
+			btnAFC->hide(); btnSQL->hide(); btnPSQL->hide();
+			cntDeepBW->value(progdefaults.CWdeepbw);
+			cntDeepDelay->value(progdefaults.CWdeepdelay);
+			cntDeepBW->show(); cntDeepDelay->show();
+		} else {
+			cntDeepBW->hide(); cntDeepDelay->hide();
+			btnAFC->show(); btnSQL->show();
+			if (progdefaults.show_psm_btn) btnPSQL->show();
+		}
+		status_group->redraw();
 	}
 	put_cw_status_refresh();
 }

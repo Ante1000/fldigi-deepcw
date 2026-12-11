@@ -32,14 +32,19 @@ int main(int argc, char **argv)
 	deepcw::engine e; std::string err;
 	if (!e.load(argv[1], argv[2], argv[3], err)) { fprintf(stderr, "load failed: %s\n", err.c_str()); return 1; }
 	std::string t;
-	for (size_t i = 0; i < x.size(); i += 512) {
-		int n = (int)std::min<size_t>(512, x.size() - i);
+	if (getenv("DEEPCW_DELAY")) e.set_delay(atoi(getenv("DEEPCW_DELAY")));
+	size_t step = 512; unsigned seed = 12345; bool rnd = getenv("RANDCHUNK") != 0;
+	for (size_t i = 0; i < x.size(); i += step) {
+		if (rnd) { seed = seed * 1103515245u + 12345u; step = 64 + (seed >> 8) % 4000; }
+		int n = (int)std::min<size_t>(step, x.size() - i);
+		if (getenv("JITTER")) { seed = seed * 1103515245u + 12345u; tone = atof(argv[5]) + (double)((int)((seed >> 8) % 21) - 10); }
 		e.process(&x[i], n, rate, tone, bw);
 		if (getenv("REALTIME")) usleep((useconds_t)(1e6 * n / rate));
-		if (e.get_text(t)) { fputs(t.c_str(), stdout); fflush(stdout); }
+		if (e.get_text(t)) { if (getenv("STAMP")) fprintf(stdout, "[%.1fs]", (double)(i + n) / rate); fputs(t.c_str(), stdout); fflush(stdout); }
 	}
 	e.flush();
 	if (e.get_text(t)) fputs(t.c_str(), stdout);
 	fputc('\n', stdout);
+	fprintf(stderr, "%s\n", e.stats().c_str());
 	return 0;
 }

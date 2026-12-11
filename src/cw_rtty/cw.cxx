@@ -75,6 +75,7 @@
 
 #include "deepcw.h"
 #include <sys/stat.h>
+#include <vector>
 #ifdef __WOE32__
 #  include <windows.h>
 #endif
@@ -828,13 +829,69 @@ bool cw::deepcw_active()
 	return true;
 }
 
+// Diagnostics: statistics in the Events log every 10 s. If the file <settings>/deepcw/capture.txt
+// exists, the audio received by the decoder is also saved (3 min max) to <settings>/deepcw/capture.wav
+// so that a problem can be reproduced offline.
+void cw::deepcw_diag(const double *buf, int len)
+{
+	static double acc = 0;
+	static std::ofstream cap;
+	static int cap_state = 0;			// 0 unknown, 1 recording, 2 off/finished
+	static long cap_samples = 0;
+
+	acc += len;
+	if (acc >= 10.0 * samplerate) {
+		acc = 0;
+		LOG_INFO("DeepCW: cursor %.0f Hz, bw %d Hz, delay %d s | %s", frequency,
+			progdefaults.CWdeepbw, progdefaults.CWdeepdelay, dcw->stats().c_str());
+	}
+
+	if (cap_state == 0) {
+		cap_state = 2;
+		if (deepcw_file_exists(HomeDir + "deepcw/capture.txt")) {
+			cap.open((HomeDir + "deepcw/capture.wav").c_str(), std::ios::binary | std::ios::trunc);
+			if (cap) {
+				char hdr[44] = {0};
+				cap.write(hdr, 44);
+				cap_state = 1;
+				cap_samples = 0;
+				LOG_INFO("DeepCW: recording input audio to %sdeepcw/capture.wav", HomeDir.c_str());
+			}
+		}
+	}
+	if (cap_state == 1) {
+		std::vector<short> pcm(len);
+		for (int i = 0; i < len; i++) {
+			double v = buf[i] * 32767.0;
+			pcm[i] = (short)(v > 32767 ? 32767 : (v < -32768 ? -32768 : v));
+		}
+		cap.write((const char *)&pcm[0], len * 2);
+		cap_samples += len;
+		if (cap_samples >= 180L * samplerate) {
+			// patch the WAV header and stop
+			unsigned int rate = samplerate, data = (unsigned int)(cap_samples * 2), riff = data + 36, fmt = 16, br = rate * 2;
+			unsigned short pcmfmt = 1, ch = 1, ba = 2, bits = 16;
+			cap.seekp(0);
+			cap.write("RIFF", 4); cap.write((char *)&riff, 4); cap.write("WAVEfmt ", 8);
+			cap.write((char *)&fmt, 4); cap.write((char *)&pcmfmt, 2); cap.write((char *)&ch, 2);
+			cap.write((char *)&rate, 4); cap.write((char *)&br, 4); cap.write((char *)&ba, 2);
+			cap.write((char *)&bits, 2); cap.write("data", 4); cap.write((char *)&data, 4);
+			cap.close();
+			cap_state = 2;
+			LOG_INFO("DeepCW: capture finished (%s)", (HomeDir + "deepcw/capture.wav").c_str());
+		}
+	}
+}
+
 void cw::deepcw_feed(const double *buf, int len)
 {
-	// band-limit around the cursor: 3x the user's CW filter bandwidth, 200..400 Hz
-	double bw = 3.0 * progdefaults.CWbandwidth;
-	if (bw < 200) bw = 200;
-	if (bw > 400) bw = 400;
+	// band-limit around the cursor (user setting, bottom bar "BW")
+	double bw = progdefaults.CWdeepbw;
+	if (bw < 100) bw = 100;
+	if (bw > 700) bw = 700;
+	dcw->set_delay(progdefaults.CWdeepdelay);
 	dcw->process(buf, len, samplerate, frequency, bw);
+	deepcw_diag(buf, len);
 	std::string txt;
 	if (dcw->get_text(txt))
 		for (size_t n = 0; n < txt.length(); n++)

@@ -113,6 +113,7 @@ protected:
 	bool		dcw_tried;
 	bool		deepcw_active();
 	void		deepcw_feed(const double *buf, int len);
+	void		deepcw_diag(const double *buf, int len);
 
 	double		upper_threshold;
 	double		lower_threshold;

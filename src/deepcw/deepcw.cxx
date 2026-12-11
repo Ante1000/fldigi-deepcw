@@ -12,6 +12,8 @@
 #include <algorithm>
 #include <cmath>
 #include <complex>
+#include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
@@ -275,6 +277,13 @@ public:
 		prev_symbol = 0; blank_frames = 0; has_committed = false;
 	}
 
+	// Text is committed once it is 'sec' seconds old (1..4): longer = fewer word-space errors, more delay.
+	void set_delay_seconds(int sec)
+	{
+		sec = std::max(1, std::min(4, sec));
+		freeze_guard_frames = (int)floor(sec * m.sample_rate / (double)hop + 0.5);
+		left_context_frames = (int)floor((sec + 2) * m.sample_rate / (double)hop + 0.5);
+	}
 	int hop_length() const { return hop; }
 	int max_seg_samples() const { return max_segment_samples; }
 	int context_start_frame() const { return std::max(0, frozen_end - left_context_frames); }
@@ -522,6 +531,14 @@ struct engine::impl {
 	long hist_base;				// absolute index of hist[0]
 	int cur_in_rate;
 
+	// statistics (diagnostics)
+	std::atomic<long> st_windows, st_fail, st_chars, st_in_samples;
+	std::atomic<double> st_ms, st_in_rms, st_band_rms;
+	std::string last_err;
+	std::atomic<int> delay_req;
+	int cur_delay;
+	std::atomic<bool> reset_req;
+
 	// shared audio buffer @ model rate
 	std::mutex mtx;
 	std::condition_variable cv;
@@ -537,15 +554,18 @@ struct engine::impl {
 
 	impl() : env(0), session(0), meminfo(0), st(0), is_loaded(false), in_phase(0), out_pos(0), hist_base(0),
 		cur_in_rate(0), taps_bw(-1), kout(0), audio_base(0), total_samples(0), next_end(0), stop(false), final_req(false), idle(true),
-		transcript_nonempty(false), generation(0) {}
+		transcript_nonempty(false), generation(0)
+	{
+		st_windows = 0; st_fail = 0; st_chars = 0; st_in_samples = 0;
+		st_ms = 0; st_in_rms = 0; st_band_rms = 0; delay_req = 0; reset_req = false; cur_delay = 2;
+	}
 
 	void reset_locked()
 	{
 		audio.clear(); audio_base = 0; total_samples = 0;
 		next_end = (long)(MIN_PENDING_SECONDS * md.sample_rate);
 		hist.clear(); histq.clear(); zi.clear(); zq.clear(); kout = 0; hist_base = 0; out_pos = 0; in_phase = 0;
-		if (st) st->reset();
-		transcript_nonempty = false;
+		reset_req = true;			// the worker thread resets the stitcher state itself
 		out_text.clear();
 		generation++;
 	}
@@ -561,7 +581,11 @@ struct engine::impl {
 		const char *out_names[1] = { md.output_name.c_str() };
 		OrtStatus *s = a->Run(session, 0, in_names, &in, 1, out_names, 1, &out);
 		a->ReleaseValue(in);
-		if (s) { a->ReleaseStatus(s); return false; }
+		if (s) {
+			{ std::lock_guard<std::mutex> g(mtx); last_err = std::string("Run: ") + a->GetErrorMessage(s); }
+			a->ReleaseStatus(s);
+			return false;
+		}
 		float *data = 0;
 		a->GetTensorMutableData(out, (void **)&data);
 		OrtTensorTypeAndShapeInfo *info = 0;
@@ -589,12 +613,16 @@ struct engine::impl {
 			if (is_final) st->add_window(start_frame, logits, 0, true);
 			return;
 		}
-		if (!run_model(spec, frames, logits, T)) return;
+		std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
+		if (!run_model(spec, frames, logits, T)) { st_fail++; return; }
+		st_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+		st_windows++;
 		st->add_window(start_frame, logits, T, is_final);
 		lane_text lt;
 		if (st->take(is_final, lt) && !lt.text.empty()) {
 			std::string t = (lt.prepend_space && transcript_nonempty ? " " : "") + lt.text;
 			transcript_nonempty = true;
+			st_chars += (long)t.size();
 			std::lock_guard<std::mutex> g(mtx);
 			out_text.push_back(t);
 		}
@@ -606,6 +634,8 @@ struct engine::impl {
 		for (;;) {
 			cv.wait(lk, [&] { return stop || final_req || total_samples >= next_end; });
 			if (stop) return;
+			if (int w = delay_req.exchange(0)) st->set_delay_seconds(w);
+			if (reset_req.exchange(false)) { st->reset(); transcript_nonempty = false; }
 			unsigned gen = generation;
 			bool is_final_pass = false;
 			long end_sample;
@@ -736,6 +766,30 @@ bool engine::load(const std::string &model_path, const std::string &json_path,
 	return true;
 }
 
+void engine::set_delay(int seconds)
+{
+	if (!p->is_loaded) return;
+	seconds = std::max(1, std::min(4, seconds));
+	if (p->cur_delay != seconds) {
+		p->cur_delay = seconds;
+		p->delay_req = seconds;
+		p->cv.notify_all();
+	}
+}
+
+std::string engine::stats()
+{
+	char b[256];
+	std::string e;
+	{ std::lock_guard<std::mutex> g(p->mtx); e = p->last_err; }
+	snprintf(b, sizeof(b), "in %.0f s, level %.1f dBFS (band %.1f dBFS), windows %ld (last %.0f ms), failures %ld, chars %ld%s%s",
+		(double)p->st_in_samples / std::max(1, p->cur_in_rate),
+		20 * log10(std::max(1e-9, (double)p->st_in_rms)), 20 * log10(std::max(1e-9, (double)p->st_band_rms)),
+		(long)p->st_windows, (double)p->st_ms, (long)p->st_fail, (long)p->st_chars,
+		e.empty() ? "" : ", last error: ", e.c_str());
+	return b;
+}
+
 void engine::reset()
 {
 	if (!p->is_loaded) return;
@@ -759,6 +813,13 @@ void engine::process(const double *buf, int len, int in_rate, double tone_hz, do
 	d.hist.resize(first + len);
 	d.histq.resize(first + len);
 	const double inc = 2.0 * M_PI * tone_hz / in_rate;
+	{
+		double ss = 0;
+		for (int i = 0; i < len; i++) ss += buf[i] * buf[i];
+		double r = sqrt(ss / len);
+		d.st_in_rms = 0.9 * (double)d.st_in_rms + 0.1 * r;
+		d.st_in_samples += len;
+	}
 	for (int i = 0; i < len; i++) {
 		d.hist[first + i]  = buf[i] * cos(d.in_phase);
 		d.histq[first + i] = -buf[i] * sin(d.in_phase);
@@ -839,6 +900,11 @@ void engine::process(const double *buf, int len, int in_rate, double tone_hz, do
 		d.zq.erase(d.zq.begin(), d.zq.begin() + drop);
 	}
 	if (produced.empty()) return;
+	{
+		double ss = 0;
+		for (size_t i = 0; i < produced.size(); i++) ss += (double)produced[i] * produced[i];
+		d.st_band_rms = 0.9 * (double)d.st_band_rms + 0.1 * sqrt(ss / produced.size());
+	}
 
 	{
 		std::lock_guard<std::mutex> g(d.mtx);

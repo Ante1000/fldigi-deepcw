@@ -543,6 +543,12 @@
         ELEM_(bool, CWdeepcw, "CWDEEPCW",                                               \
               "DeepCW neural network decoder (400-1200 Hz model, needs onnxruntime)",   \
               false)                                                                    \
+        ELEM_(int, CWdeepbw, "CWDEEPBW",                                                \
+              "DeepCW band filter width around the cursor (Hz)",                        \
+              250)                                                                      \
+        ELEM_(int, CWdeepdelay, "CWDEEPDELAY",                                          \
+              "DeepCW decode delay in seconds (accuracy vs. latency)",                  \
+              2)                                                                        \
         ELEM_(bool, CWuseSOMdecoding, "CWUSESOMDECODING",                               \
               "Self Organizing Map decoding",                                           \
               false)                                                                    \
