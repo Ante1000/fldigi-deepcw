@@ -506,8 +506,19 @@ void view_cw::auto_tick()
 	}
 	// Nonsense on a single channel is usually a piece of a real call sign / weak signal, not leaking noise.
 	// Raise the squelch only when AT LEAST THREE channels produce nonsense at the same time.
-	bool garbage_seen = (gcount >= 3);
-	if (garbage_seen) for (int i = 0; i < gcount; i++) channel[gidx[i]].reset();
+	// "at the same time" = within a window of 2 s (this and the previous tick)
+	static unsigned long tick_no = 0;
+	static unsigned long gtick[VCW_MAXCH];
+	tick_no++;
+	for (int i = 0; i < gcount; i++) if (gidx[i] < VCW_MAXCH) gtick[gidx[i]] = tick_no;
+	int recent = 0;
+	for (int n = 0; n < nchannels && n < VCW_MAXCH; n++)
+		if (gtick[n] && gtick[n] + 1 >= tick_no) recent++;
+	bool garbage_seen = (recent >= 3);
+	if (garbage_seen) {
+		for (int n = 0; n < nchannels && n < VCW_MAXCH; n++)
+			if (gtick[n] && gtick[n] + 1 >= tick_no) { channel[n].reset(); gtick[n] = 0; }
+	}
 	long delta = total - last_total;
 	last_total = total;
 	if (garbage_seen) {
