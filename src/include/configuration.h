@@ -593,6 +593,9 @@
         ELEM_(bool, CWmfilt, "CWMFILT",                                                 \
               "Matched Filter in use",                                                  \
               false)                                                                    \
+        ELEM_(bool, CWviewAutoSql, "CWVIEWAUTOSQL",                                     \
+              "Channels (CW viewer): automatic squelch",                                \
+              true)                                                                     \
         ELEM_(bool, CWdeepcw, "CWDEEPCW",                                               \
               "DeepCW neural network decoder (400-1200 Hz model, needs onnxruntime)",   \
               false)                                                                    \

@@ -116,6 +116,7 @@ void initViewer()
 		}
 		sldrViewerSquelch->redraw();
 	}
+	viewer_sql_ui_update();
 	active_modem->clear_viewer();
 }
 

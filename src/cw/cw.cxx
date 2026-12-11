@@ -403,7 +403,7 @@ cw::cw() : modem()
 
 	sync_parameters();
 
-	REQ(static_cast<void (waterfall::*)(int)>(&waterfall::Bandwidth), wf, (int)bandwidth);
+	REQ(static_cast<void (waterfall::*)(int)>(&waterfall::Bandwidth), wf, (int)((progdefaults.CWdeepcw && dcw && dcw->loaded()) ? progdefaults.CWdeepbw : bandwidth));
 	REQ(static_cast<int (Fl_Counter2::*)(double)>(&Fl_Counter2::value), cntCWbandwidth, (int)bandwidth);
 	REQ(static_cast<int (Fl_Counter2::*)(double)>(&Fl_Counter2::value), cntcwsbandwidth, (int)bandwidth);
 
@@ -464,7 +464,7 @@ void cw::reset_rx_filter()
 
 		FFTphase = 0;
 
-		REQ(static_cast<void (waterfall::*)(int)>(&waterfall::Bandwidth), wf, (int)bandwidth);
+		REQ(static_cast<void (waterfall::*)(int)>(&waterfall::Bandwidth), wf, (int)((progdefaults.CWdeepcw && dcw && dcw->loaded()) ? progdefaults.CWdeepbw : bandwidth));
 		REQ(static_cast<int (Fl_Counter2::*)(double)>(&Fl_Counter2::value), cntCWbandwidth, (int)bandwidth);
 		REQ(static_cast<int (Fl_Counter2::*)(double)>(&Fl_Counter2::value), cntcwsbandwidth, (int)bandwidth);
 

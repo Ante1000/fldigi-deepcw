@@ -2786,7 +2786,7 @@ Logging_frame->resizable(NFtabs);
 								mvgroup->w(), 22);
 						g->box(FL_DOWN_BOX);
 				// squelch
-						mvsquelch = new Fl_Value_Slider2(g->x(), g->y(), g->w() - 75, g->h());
+						mvsquelch = new Fl_Value_Slider2(g->x(), g->y(), g->w() - 75 - 52, g->h());
 						mvsquelch->type(FL_HOR_NICE_SLIDER);
 						mvsquelch->range(-3.0, 6.0);
 						mvsquelch->value(progStatus.VIEWER_psksquelch);
@@ -2796,9 +2796,18 @@ Logging_frame->resizable(NFtabs);
 						mvsquelch->callback( (Fl_Callback *)cb_mvsquelch);
 						mvsquelch->tooltip(_("Set Viewer Squelch"));
 
+					// automatic squelch (CW channels)
+						btnMVAutoSql = new Fl_Check_Button(
+										mvsquelch->x() + mvsquelch->w(), g->y(), 52, g->h(), _("Auto"));
+						btnMVAutoSql->down_box(FL_DOWN_BOX);
+						btnMVAutoSql->value(progdefaults.CWviewAutoSql);
+						btnMVAutoSql->callback(cb_btnMVAutoSql);
+						btnMVAutoSql->tooltip(_("CW channels: automatic squelch\nNoise floor and garbage (E T E T ...) analysis with long time constants.\nThe slider then shows the current automatic level."));
+						btnMVAutoSql->hide();
+
 					// clear button
 						btnClearMViewer = new Fl_Button(
-										mvsquelch->x() + mvsquelch->w(), g->y(),
+										btnMVAutoSql->x() + btnMVAutoSql->w(), g->y(),
 										75, g->h(),
 										icons::make_icon_label(_("Clear"), edit_clear_icon));
 						btnClearMViewer->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);

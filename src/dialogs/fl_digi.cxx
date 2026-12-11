@@ -375,6 +375,7 @@ Fl_Light_Button		*btnPSQL = (Fl_Light_Button *)0;
 static Fl_Counter2	*cntDeepBW = (Fl_Counter2 *)0;
 static Fl_Counter2	*cntDeepDelay = (Fl_Counter2 *)0;
 static bool		deepcw_bar_on = false;
+Fl_Check_Button		*btnMVAutoSql = (Fl_Check_Button *)0;
 static void deepcw_layout();
 static void cb_cntDeepBW(Fl_Widget *w, void *);
 static void cb_cntDeepDelay(Fl_Widget *w, void *);
@@ -4512,6 +4513,40 @@ void cb_mvsquelch(Fl_Widget *w, void *d)
 	if (sldrViewerSquelch)
 		sldrViewerSquelch->value(progStatus.squelch_value);
 
+}
+
+// Channels viewer (CW): automatic squelch on/off. In automatic mode the slider only displays the current level.
+void viewer_sql_ui_update()
+{
+	if (!btnMVAutoSql || !mvsquelch) return;
+	bool cw = active_modem && active_modem->get_mode() == MODE_CW;
+	if (cw) btnMVAutoSql->show(); else btnMVAutoSql->hide();
+	btnMVAutoSql->value(progdefaults.CWviewAutoSql);
+	if (cw && progdefaults.CWviewAutoSql) {
+		mvsquelch->deactivate();
+	} else {
+		mvsquelch->activate();
+		if (cw) {
+			mvsquelch->value(progStatus.VIEWER_cwsquelch);
+			if (sldrViewerSquelch) sldrViewerSquelch->value(progStatus.VIEWER_cwsquelch);
+		}
+	}
+	mvsquelch->redraw();
+}
+
+void cb_btnMVAutoSql(Fl_Widget *w, void *d)
+{
+	progdefaults.CWviewAutoSql = ((Fl_Check_Button *)w)->value();
+	progdefaults.changed = true;
+	viewer_sql_ui_update();
+}
+
+// called (GUI thread, via REQ) by the CW channel decoder with its current automatic threshold (dB)
+void viewer_auto_sql_display(double thr)
+{
+	if (!mvsquelch || !active_modem || active_modem->get_mode() != MODE_CW || !progdefaults.CWviewAutoSql) return;
+	mvsquelch->value(thr);
+	if (sldrViewerSquelch) sldrViewerSquelch->value(thr);
 }
 
 void cb_btnClearMViewer(Fl_Widget *w, void *d)
@@ -9177,6 +9212,7 @@ static void cb_cntDeepBW(Fl_Widget *w, void *)
 {
 	progdefaults.CWdeepbw = (int)((Fl_Counter2 *)w)->value();
 	progdefaults.changed = true;
+	if (wf) wf->Bandwidth((int)progdefaults.CWdeepbw);	// the cursor frame shows the DeepAI band
 }
 
 static void cb_cntDeepDelay(Fl_Widget *w, void *)
@@ -9236,6 +9272,7 @@ static void deepcw_ui_set_mode(trx_mode id)
 	}
 	// bottom bar: DeepCW controls take the place of AFC / SQL / PSQL
 	deepcw_bar_on = on;
+	if (wf && id == MODE_CW) wf->Bandwidth(on ? (int)progdefaults.CWdeepbw : (int)progdefaults.CWbandwidth);
 	if (cntDeepBW && cntDeepDelay && btnAFC && btnSQL && btnPSQL) {
 		deepcw_layout();
 		if (on) {

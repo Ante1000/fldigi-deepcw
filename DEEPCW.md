@@ -8,6 +8,9 @@ based on the [DeepCW](https://github.com/e04/deepcw-engine) neural network (MIT)
 * While enabled (CW mode): the status label reads `DeepAI Rx`, the classic-only controls are greyed out,
   the bottom bar shows `BW` (band filter around the cursor, Hz) and `Delay` (seconds, accuracy vs. latency)
   in place of AFC/SQL, and the level indicator shows the S/N of the band around the cursor.
+* The waterfall cursor frame shows the DeepAI band (BW) while DeepAI is on.
+* Channels (CW viewer): "Auto" squelch (checkbox next to the squelch slider): noise floor = 25th percentile of the channels averaged over ~8 s;
+  a channel decoding garbage (mostly E/T or invalid patterns) raises the threshold, which relaxes by 0.25 dB per 30 s.
 * DeepAI is independent of signal level, squelch and the RX speed setting (the model normalises the noise floor itself).
 * Files looked up in `<settings folder>/deepcw/` (default `%USERPROFILE%\fldigi-deepcw.files`, changeable with `--config-dir`), `<exe dir>/deepcw/`, `<pkgdatadir>/deepcw/`:
   `model.onnx`, `model.onnx.json`, `onnxruntime.dll` / `libonnxruntime.so`

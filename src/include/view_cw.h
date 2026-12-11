@@ -89,6 +89,15 @@ struct CW_CHANNEL {
 	int _ch;
 	double metric;
 
+	// content analysis for the automatic squelch: kind of the last decoded events
+	// (0 = other character, 1 = E or T, 2 = invalid morse pattern)
+	char ev[32];
+	int ev_n, ev_pos;
+	bool is_open;
+	void ev_add(char kind) { ev[ev_pos] = kind; ev_pos = (ev_pos + 1) & 31; if (ev_n < 32) ev_n++; }
+	void ev_clear() { ev_n = 0; ev_pos = 0; }
+	bool garbage() const;
+
 	double lowerwpm;
 	double upperwpm;
 
@@ -133,6 +142,13 @@ private:
 	double		bandwidth;
 
 	int			nchannels;
+
+	// automatic squelch (long time constants: noise floor ~8 s, threshold changes over tens of seconds)
+	double		nf_s;
+	bool		nf_init;
+	int			ctrl_samples;
+	int			quiet_ticks;
+	void		auto_tick();
 
 public:
 	CW_CHANNEL	channel[VCW_MAXCH];

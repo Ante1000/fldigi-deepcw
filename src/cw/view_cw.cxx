@@ -44,6 +44,31 @@
 #include "qrunner.h"
 #include "status.h"
 #include "waterfall.h"
+#include <vector>
+#include <algorithm>
+#include <math.h>
+
+extern void viewer_auto_sql_display(double thr);
+
+// Current squelch threshold (dB above the noise floor) of the channels: automatic or manual
+static double vcw_thr = 12.0;
+static inline double vcw_squelch()
+{
+	return progdefaults.CWviewAutoSql ? vcw_thr : progStatus.VIEWER_cwsquelch;
+}
+
+// Garbage = noise decoded as morse: mostly E/T (single elements), or many invalid patterns
+bool CW_CHANNEL::garbage() const
+{
+	if (ev_n < 12) return false;
+	int et = 0, bad = 0;
+	for (int i = 0; i < ev_n; i++) {
+		if (ev[i] == 1) et++;
+		else if (ev[i] == 2) bad++;
+	}
+	double n = ev_n;
+	return (et / n >= 0.55) || (bad / n >= 0.30) || ((et + bad) / n >= 0.65);
+}
 
 extern waterfall *wf;
 
@@ -74,6 +99,8 @@ CW_CHANNEL::CW_CHANNEL() {
 
 	smpl_ctr = dec_ctr = 0;
 	phi1 = phi2 = 0;
+	ev_clear();
+	is_open = false;
 
 	}
 
@@ -114,6 +141,7 @@ void CW_CHANNEL::reset()
 	two_dots = 2 * VKWPM / progdefaults.CWspeed;
 	bitfilter.reset();
 	trackingfilter.reset();
+	ev_clear();
 }
 
 void CW_CHANNEL::update_tracking(int dur_1, int dur_2)
@@ -229,6 +257,7 @@ int CW_CHANNEL::decode_state(int cw_state)
 
 				std::string code = morse->rx_lookup(rx_rep_buf);
 				if (code.empty()) {
+					ev_add(2);
 					decode_str.clear();
 					cw_receive_state = KEYUP;
 					rx_rep_buf.clear();
@@ -284,13 +313,18 @@ void CW_CHANNEL::detect_tone()
 	CWupper = norm_sig + 0.1;
 	CWlower = norm_sig - 0.1;
 
-	if (metric > progStatus.VIEWER_cwsquelch ) {
+	if (metric > vcw_squelch()) {
+		is_open = true;
 
 		if ((value >= CWupper) && (cw_receive_state != KEYDOWN))
 			decode_state(KEYDOWN);
 		if ((value < CWlower) && (cw_receive_state == KEYDOWN))
 			decode_state(KEYUP);
 		if ((decode_state(QUERY) == READY) ) {
+			for (size_t n = 0; n < decode_str.length(); n++) {
+				char dc = decode_str[n];
+				if (dc != ' ') ev_add((dc == 'E' || dc == 'T') ? 1 : 0);
+			}
 			for (size_t n = 0; n < decode_str.length(); n++)
 				REQ(&viewaddchr,
 					ch, 
@@ -300,6 +334,9 @@ void CW_CHANNEL::detect_tone()
 			decode_str.clear();
 			rx_rep_buf.clear();
 		}
+	} else if (is_open) {
+		is_open = false;
+		ev_clear();
 	}
 }
 
@@ -336,6 +373,7 @@ void CW_CHANNEL::rx_process(const double *buf, int len)
 
 view_cw::view_cw()
 {
+	nf_s = 0; nf_init = false; ctrl_samples = 0; quiet_ticks = 0;
 	for (int i = 0; i < VCW_MAXCH; i++) channel[i].reset();
 
 	viewmode = MODE_CW;
@@ -347,6 +385,7 @@ view_cw::~view_cw()
 
 void view_cw::init()
 {
+	nf_init = false;
 	nchannels = progdefaults.VIEWERchannels;
 
 	for (int i = 0; i < VCW_MAXCH; i++) {
@@ -378,20 +417,64 @@ void view_cw::clear()
 	for (int i = 0; i < VCW_MAXCH; i++) clearch(i);
 }
 
+// Automatic squelch, called once per second of audio.
+// - the noise floor is the 25th percentile of the channel levels, averaged over ~8 s (see rx_process)
+// - a channel above the threshold that decodes garbage (mostly E/T or invalid patterns) raises the
+//   threshold just above that channel's level
+// - the threshold relaxes very slowly (0.25 dB per 30 s) while no garbage is seen
+void view_cw::auto_tick()
+{
+	const double THR_MIN = 6.0, THR_MAX = 30.0;
+	bool raised = false;
+	double target = vcw_thr;
+	for (int n = 0; n < nchannels; n++) {
+		CW_CHANNEL &c = channel[n];
+		if (!c.is_open || !c.garbage()) continue;
+		if (c.metric + 1.0 > target) target = c.metric + 1.0;
+		c.reset();
+		raised = true;
+	}
+	if (raised) {
+		vcw_thr = std::min(THR_MAX, target);
+		quiet_ticks = 0;
+	} else if (++quiet_ticks >= 30) {
+		quiet_ticks = 0;
+		vcw_thr = std::max(THR_MIN, vcw_thr - 0.25);
+	}
+	REQ(&viewer_auto_sql_display, vcw_thr);
+}
+
 int view_cw::rx_process(const double *buf, int len)
 {
-	double nf = 1e8;
 	if (nchannels != progdefaults.VIEWERchannels) init();
 
+	std::vector<double> lv;
+	double nf = 1e8;
 	for (int n = 0; n < nchannels; n++) {
 		channel[n].rx_process(buf, len);
-
-		if (nf > channel[n].avg_signal() &&
-			channel[n].avg_signal() > 1e-3) nf = channel[n].avg_signal();
-
+		double a = channel[n].avg_signal();
+		if (a > 1e-3) {
+			lv.push_back(a);
+			if (nf > a) nf = a;
+		}
 		if (channel[n].timeout)
 			if (! --channel[n].timeout)
 				clearch(n);
+	}
+
+	if (progdefaults.CWviewAutoSql) {
+		if (!lv.empty()) {
+			std::sort(lv.begin(), lv.end());
+			double raw = lv[lv.size() / 4];
+			if (!nf_init) { nf_s = raw; nf_init = true; }
+			else nf_s += (1.0 - exp(-(double)len / (VCW_SAMPLERATE * 8.0))) * (raw - nf_s);
+		}
+		nf = nf_init ? nf_s : 1e-3;
+		ctrl_samples += len;
+		if (ctrl_samples >= VCW_SAMPLERATE) {
+			ctrl_samples -= VCW_SAMPLERATE;
+			auto_tick();
+		}
 	}
 	if (nf <= 1e-3) nf = 1e-3;
 	for (int n = 0; n < nchannels; n++) channel[n].set_noise_floor(nf);
