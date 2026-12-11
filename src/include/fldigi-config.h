@@ -82,6 +82,7 @@ extern int Hmacros;
 #define Wimd  		110
 #define Wwarn 		16
 #define bwTxLevel	120
+#define bwCounter	112	// width of the counters in the bottom status bar
 #define bwAfcOnOff	50 //60
 #define bwSqlOnOff	50 //60
 #define bwPwrSqlOnOff	50 //60

@@ -1491,11 +1491,13 @@ void set_mode_controls(trx_mode id)
 			status_group_A->show();
 		}
 		if (mvsquelch) {
+			mvsquelch->step(1);
 			mvsquelch->value(progStatus.VIEWER_cwsquelch);
 			mvsquelch->range(0, 40.0);
 			mvsquelch->redraw();
 		}
 		if (sldrViewerSquelch) {
+			sldrViewerSquelch->step(1);
 			sldrViewerSquelch->value(progStatus.VIEWER_cwsquelch);
 			sldrViewerSquelch->range(0, 40.0);
 			sldrViewerSquelch->redraw();
@@ -1511,10 +1513,12 @@ void set_mode_controls(trx_mode id)
 
 	if (id == MODE_RTTY) {
 		if (mvsquelch) {
+			mvsquelch->step(0.1);
 			mvsquelch->value(progStatus.VIEWER_rttysquelch);
 			mvsquelch->range(-6.0, 34.0);
 		}
 		if (sldrViewerSquelch) {
+			sldrViewerSquelch->step(0.1);
 			sldrViewerSquelch->value(progStatus.VIEWER_rttysquelch);
 			sldrViewerSquelch->range(-12.0, 6.0);
 		}
@@ -1522,10 +1526,12 @@ void set_mode_controls(trx_mode id)
 
 	if (id >= MODE_PSK_FIRST && id <= MODE_PSK_LAST) {
 		if (mvsquelch) {
+			mvsquelch->step(0.1);
 			mvsquelch->value(progStatus.VIEWER_psksquelch);
 			mvsquelch->range(-3.0, 6.0);
 		}
 		if (sldrViewerSquelch) {
+			sldrViewerSquelch->step(0.1);
 			sldrViewerSquelch->value(progStatus.VIEWER_psksquelch);
 			sldrViewerSquelch->range(-3.0, 6.0);
 		}
@@ -4539,7 +4545,7 @@ void viewer_auto_sql_display(double off)
 {
 	if (!btnMVAutoSql || !progdefaults.CWviewAutoSql) return;
 	char b[24];
-	snprintf(b, sizeof(b), "Auto %+.1f", off);
+	snprintf(b, sizeof(b), "Auto %+.0f", off);
 	btnMVAutoSql->copy_label(b);
 	btnMVAutoSql->redraw();
 }
@@ -5357,11 +5363,13 @@ void UI_select(std::string parent)
 				status_group_A->show();
 			}
 			if (mvsquelch) {
+				mvsquelch->step(1);
 				mvsquelch->value(progStatus.VIEWER_cwsquelch);
 				mvsquelch->range(0, 40.0);
 				mvsquelch->redraw();
 			}
 			if (sldrViewerSquelch) {
+				sldrViewerSquelch->step(1);
 				sldrViewerSquelch->value(progStatus.VIEWER_cwsquelch);
 				sldrViewerSquelch->range(0, 40.0);
 				sldrViewerSquelch->redraw();
@@ -5438,11 +5446,13 @@ void UI_select(std::string parent)
 			status_group_A->show();
 		}
 		if (mvsquelch) {
+			mvsquelch->step(1);
 			mvsquelch->value(progStatus.VIEWER_cwsquelch);
 			mvsquelch->range(0, 40.0);
 			mvsquelch->redraw();
 		}
 		if (sldrViewerSquelch) {
+			sldrViewerSquelch->step(1);
 			sldrViewerSquelch->value(progStatus.VIEWER_cwsquelch);
 			sldrViewerSquelch->range(0, 40.0);
 			sldrViewerSquelch->redraw();
@@ -9225,7 +9235,7 @@ static void cb_cntDeepDelay(Fl_Widget *w, void *)
 // Creates the two DeepAI bottom-bar controls; called from create_status_group() while status_group is open.
 void deepcw_create_bar(int xb, int wb, int xd, int wd, int Y, int H)
 {
-	const int DW = 56;	// width of the DeepAI counters (same as the transmit WPM counter)
+	const int DW = bwCounter;	// width of the DeepAI counters (same as the transmit WPM counter)
 	const int AR = 14;	// arrow width, same for all counters of the bar
 
 	// noise level and band width: replace the Status2 box (they live in status_group_A)
@@ -9279,7 +9289,7 @@ void deepcw_create_bar(int xb, int wb, int xd, int wd, int Y, int H)
 static void deepcw_layout()
 {
 	if (!cntDeepDelay || !cntDeepNoise || !cntDeepBW || !Status2) return;
-	const int DW = 56;
+	const int DW = bwCounter;
 	cntDeepNoise->resize(Status2->x(), Status2->y(), DW, Status2->h());
 	cntDeepBW->resize(Status2->x() + DW, Status2->y(), DW, Status2->h());
 	cntDeepDelay->resize(Status2->x() + 2 * DW, Status2->y(), DW, Status2->h());

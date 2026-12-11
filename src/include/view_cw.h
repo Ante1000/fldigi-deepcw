@@ -150,6 +150,8 @@ private:
 	int			quiet_ticks;
 	int			idle_ticks;
 	long		last_total;
+	unsigned long long last_rf;
+	long long	rf_freeze_until;
 	void		auto_tick();
 
 public:

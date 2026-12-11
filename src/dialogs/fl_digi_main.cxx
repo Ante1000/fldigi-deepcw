@@ -63,6 +63,28 @@ void show_sizes()
 		#define cbwidth 2
 	#endif
 
+// Status group A: Status2 / DeepAI counters on the left, signal bar (svu) shortened ~2.1x
+// compared to the old full-width bar. The remaining width is left empty.
+class Status_group_A : public Fl_Group {
+public:
+	Status_group_A(int X, int Y, int W, int H, const char *l = 0) : Fl_Group(X, Y, W, H, l) {}
+	void layout_svu() {
+		if (!svu || !Status2) return;
+		int left = Status2->x() + Status2->w();
+		int avail = x() + w() - left;
+		// width of the old bar for this window width, divided by 2.1
+		int want = (int)((w() + 98) / 2.1);
+		int sw = want < avail ? want : avail;
+		if (sw < 40) sw = avail < 40 ? avail : 40;
+		if (sw < 1) sw = 1;
+		svu->resize(left, svu->y(), sw, svu->h());
+	}
+	void resize(int X, int Y, int W, int H) {
+		Fl_Group::resize(X, Y, W, H);
+		layout_svu();
+	}
+};
+
 void create_status_group ( int X, int Y, int W, int Hstatus)
 {
 	status_group = new Fl_Group(0, Y, W, Hstatus);
@@ -77,14 +99,14 @@ void create_status_group ( int X, int Y, int W, int Hstatus)
 
 		Status1 = new Fl_Box(
 			rightof(MODEstatus), Y,
-			56, Hstatus, "STATUS1");
+			bwCounter, Hstatus, "STATUS1");
 		Status1->box(FL_DOWN_BOX);
 		Status1->color(FL_BACKGROUND2_COLOR);
 		Status1->align(FL_ALIGN_LEFT|FL_ALIGN_INSIDE);
 
 		cntCW_WPM = new Fl_Counter2(
 			rightof(MODEstatus), Y,
-			56, Hstatus, "");
+			bwCounter, Hstatus, "");
 		cntCW_WPM->arrowpx(14);
 		cntCW_WPM->callback(cb_cntCW_WPM);
 		cntCW_WPM->minimum(progdefaults.CWlowerlimit);
@@ -99,14 +121,14 @@ void create_status_group ( int X, int Y, int W, int Hstatus)
 }
 
 { // status group A
-		status_group_A = new Fl_Group(
+		status_group_A = new Status_group_A(
 			rightof(Status1), Y,
-			W - rightof(Status1) - 56 - bwAfcOnOff - bwSqlOnOff - cbwidth - Wwarn, Hstatus, "");
+			W - rightof(Status1) - bwCounter - bwAfcOnOff - bwSqlOnOff - cbwidth - Wwarn, Hstatus, "");
 
 			status_group_A->box(FL_FLAT_BOX);
 			Status2 = new Fl_Box(
 				status_group_A->x(), Y,
-				168, Hstatus, "STATUS2");
+				3 * bwCounter, Hstatus, "STATUS2");
 			Status2->box(FL_DOWN_BOX);
 			Status2->color(FL_BACKGROUND2_COLOR);
 			Status2->align(FL_ALIGN_LEFT|FL_ALIGN_INSIDE);
@@ -152,7 +174,10 @@ void create_status_group ( int X, int Y, int W, int Hstatus)
 			}
 
 		status_group_A->end();
-		status_group_A->resizable(svu);
+		// svu is placed by Status_group_A::resize(): fixed counters + a shortened signal bar,
+		// the rest of the width stays empty
+		status_group_A->resizable(0);
+		static_cast<Status_group_A *>(status_group_A)->layout_svu();
 } // status group A
 
 { // CW settings group
@@ -295,7 +320,7 @@ void create_status_group ( int X, int Y, int W, int Hstatus)
 
 		cntTxLevel = new Fl_Counter2(
 			rightof(cws_group), Y,
-			56, Hstatus, "");
+			bwCounter, Hstatus, "");
 		cntTxLevel->minimum(-30);
 		cntTxLevel->maximum(0);
 		cntTxLevel->value(0);

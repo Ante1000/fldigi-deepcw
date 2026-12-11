@@ -34,6 +34,10 @@
 
 #include "cw.h"
 #include "view_cw.h"
+#include "waterfall.h"
+#include "fl_digi.h"
+#include <chrono>
+#include <cmath>
 
 #include "pskeval.h"
 #include "pskcoeff.h"
@@ -379,7 +383,7 @@ void CW_CHANNEL::rx_process(const double *buf, int len)
 
 view_cw::view_cw()
 {
-	ctrl_samples = 0; quiet_ticks = 0; idle_ticks = 0; last_total = 0;
+	ctrl_samples = 0; quiet_ticks = 0; idle_ticks = 0; last_total = 0; last_rf = wf ? wf->rfcarrier() : 0; rf_freeze_until = 0;
 	for (int i = 0; i < VCW_MAXCH; i++) channel[i].reset();
 
 	viewmode = MODE_CW;
@@ -427,13 +431,33 @@ void view_cw::clear()
 // - raised (+1 dB per detection, at most +15 dB) ONLY when an open channel decodes clear nonsense
 //   (mostly E/T or invalid patterns) and it is not the spill-over of a stronger neighbour station;
 //   ordinary signals, strong or weak, never raise it
-// - lowered (0.5 dB every 5 s, never below 3 dB above the noise floor) ONLY when there are tones in the
+// - lowered (1 dB every 10 s, never below 3 dB above the noise floor) ONLY when there are tones in the
 //   spectrum (closed channels clearly above the noise) and nothing at all has been decoded for 10 s
-// - while text is decoded fine, a raised correction relaxes by 0.25 dB per 30 s
+// - while text is decoded fine, a raised correction relaxes by 1 dB per 60 s
 void view_cw::auto_tick()
 {
 	const double OFF_MAX = 15.0;
 	double manual = progStatus.VIEWER_cwsquelch;
+
+	// While the radio is being tuned the viewer sees pieces of many emissions that decode as nonsense
+	// (E E T T A E). Freeze the adaptation while the rig frequency changes and for 1000 ms after the last change.
+	{
+		unsigned long long rf = wf ? wf->rfcarrier() : 0;
+		long long now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+			std::chrono::steady_clock::now().time_since_epoch()).count();
+		bool changed = (rf != last_rf);
+		last_rf = rf;
+		if (changed) rf_freeze_until = now_ms + 1000;
+		if (changed || now_ms < rf_freeze_until) {
+			for (int n = 0; n < nchannels; n++) channel[n].ev_clear();
+			quiet_ticks = 0;
+			idle_ticks = 0;
+			last_total = 0;
+			for (int n = 0; n < nchannels; n++) last_total += channel[n].ev_total;
+			REQ(&viewer_auto_sql_display, vcw_off);
+			return;
+		}
+	}
 	double eff = manual + vcw_off;
 	bool garbage_seen = false, tones_closed = false;
 	long total = 0;
@@ -469,16 +493,16 @@ void view_cw::auto_tick()
 		idle_ticks = 0;
 	} else if (delta > 0) {
 		idle_ticks = 0;
-		if (vcw_off > 0 && ++quiet_ticks >= 30) {
+		if (vcw_off > 0 && ++quiet_ticks >= 60) {
 			quiet_ticks = 0;
-			vcw_off = std::max(0.0, vcw_off - 0.25);
+			vcw_off = std::max(0.0, vcw_off - 1.0);
 		}
 	} else if (tones_closed) {
-		if (++idle_ticks >= 10 && (idle_ticks - 10) % 5 == 0)
-			vcw_off -= 0.5;
+		if (++idle_ticks >= 10 && (idle_ticks - 10) % 10 == 0)
+			vcw_off -= 1.0;
 	} else
 		idle_ticks = 0;
-	if (manual + vcw_off < 3.0) vcw_off = 3.0 - manual;
+	if (manual + vcw_off < 3.0) vcw_off = std::ceil(3.0 - manual);
 	REQ(&viewer_auto_sql_display, vcw_off);
 }
 

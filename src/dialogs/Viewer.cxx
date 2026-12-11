@@ -81,12 +81,15 @@ void initViewer()
 		mainViewer->clear();
 		if (active_modem->get_mode() == MODE_RTTY) {
 			mvsquelch->range(-12.0, 6.0);
+			mvsquelch->step(0.1);
 			mvsquelch->value(progStatus.VIEWER_rttysquelch);
 		} else if (active_modem->get_mode() == MODE_CW) {
 			mvsquelch->range(0.0, 40.0);
+			mvsquelch->step(1);
 			mvsquelch->value(progStatus.VIEWER_cwsquelch);
 		} else {
 			mvsquelch->range(-3.0, 6.0);
+			mvsquelch->step(0.1);
 			mvsquelch->value(progStatus.VIEWER_psksquelch);
 		}
 		mvsquelch->redraw();
@@ -106,12 +109,15 @@ void initViewer()
 			pskBrowser::cheight * progdefaults.VIEWERchannels + 4);
 		if (active_modem->get_mode() == MODE_RTTY) {
 			sldrViewerSquelch->range(-12.0, 6.0);
+			sldrViewerSquelch->step(0.1);
 			sldrViewerSquelch->value(progStatus.VIEWER_rttysquelch);
 		} else if (active_modem->get_mode() == MODE_CW) {
 			sldrViewerSquelch->range(0.0, 40.0);
+			sldrViewerSquelch->step(1);
 			sldrViewerSquelch->value(progStatus.VIEWER_cwsquelch);
 		} else {
 			sldrViewerSquelch->range(-3.0, 6.0);
+			sldrViewerSquelch->step(0.1);
 			sldrViewerSquelch->value(progStatus.VIEWER_psksquelch);
 		}
 		sldrViewerSquelch->redraw();
@@ -328,6 +334,7 @@ Fl_Double_Window* createViewer(void)
 	sldrViewerSquelch->tooltip(_("Set Viewer Squelch"));
 	sldrViewerSquelch->type(FL_HOR_NICE_SLIDER);
 	sldrViewerSquelch->range(-12.0, 6.0);
+	sldrViewerSquelch->step(0.1);
 	sldrViewerSquelch->step(0.1);
 	sldrViewerSquelch->value(progStatus.VIEWER_psksquelch);
 	sldrViewerSquelch->callback((Fl_Callback*)cb_Squelch);
