@@ -533,7 +533,8 @@ struct engine::impl {
 
 	// statistics (diagnostics)
 	std::atomic<long> st_windows, st_fail, st_chars, st_in_samples;
-	std::atomic<double> st_ms, st_in_rms, st_band_rms;
+	std::atomic<double> st_ms, st_in_rms, st_band_rms, st_snr_db;
+	double blk_acc; int blk_n; std::deque<float> blk_ring;	// band power per 50 ms block (S/N estimate)
 	std::string last_err;
 	std::atomic<int> delay_req;
 	int cur_delay;
@@ -557,7 +558,7 @@ struct engine::impl {
 		transcript_nonempty(false), generation(0)
 	{
 		st_windows = 0; st_fail = 0; st_chars = 0; st_in_samples = 0;
-		st_ms = 0; st_in_rms = 0; st_band_rms = 0; delay_req = 0; reset_req = false; cur_delay = 2;
+		st_ms = 0; st_in_rms = 0; st_band_rms = 0; st_snr_db = 0; blk_acc = 0; blk_n = 0; delay_req = 0; reset_req = false; cur_delay = 2;
 	}
 
 	void reset_locked()
@@ -777,14 +778,16 @@ void engine::set_delay(int seconds)
 	}
 }
 
+double engine::snr_db() const { return p->st_snr_db; }
+
 std::string engine::stats()
 {
 	char b[256];
 	std::string e;
 	{ std::lock_guard<std::mutex> g(p->mtx); e = p->last_err; }
-	snprintf(b, sizeof(b), "in %.0f s, level %.1f dBFS (band %.1f dBFS), windows %ld (last %.0f ms), failures %ld, chars %ld%s%s",
+	snprintf(b, sizeof(b), "in %.0f s, level %.1f dBFS (band %.1f dBFS, S/N %.1f dB), windows %ld (last %.0f ms), failures %ld, chars %ld%s%s",
 		(double)p->st_in_samples / std::max(1, p->cur_in_rate),
-		20 * log10(std::max(1e-9, (double)p->st_in_rms)), 20 * log10(std::max(1e-9, (double)p->st_band_rms)),
+		20 * log10(std::max(1e-9, (double)p->st_in_rms)), 20 * log10(std::max(1e-9, (double)p->st_band_rms)), (double)p->st_snr_db,
 		(long)p->st_windows, (double)p->st_ms, (long)p->st_fail, (long)p->st_chars,
 		e.empty() ? "" : ", last error: ", e.c_str());
 	return b;
@@ -891,6 +894,22 @@ void engine::process(const double *buf, int len, int in_rate, double tone_hz, do
 				yq += d.taps[t] * d.zq[idx];
 			}
 		} else { yi = d.zi[n]; yq = d.zq[n]; }
+		d.blk_acc += yi * yi + yq * yq;
+		if (++d.blk_n >= (int)(out_rate * 0.05)) {
+			d.blk_ring.push_back((float)(d.blk_acc / d.blk_n));
+			if (d.blk_ring.size() > 120) d.blk_ring.pop_front();	// last 6 s
+			d.blk_acc = 0; d.blk_n = 0;
+			if (d.blk_ring.size() >= 40) {
+				std::vector<float> v(d.blk_ring.begin(), d.blk_ring.end());
+				size_t lo = v.size() * 15 / 100, hi = v.size() * 90 / 100;
+				std::nth_element(v.begin(), v.begin() + lo, v.end());
+				float noise = v[lo];
+				std::nth_element(v.begin(), v.begin() + hi, v.end());
+				float sig = v[hi];
+				double snr = 10 * log10(std::max(1e-18, (double)sig) / std::max(1e-18, (double)noise));
+				d.st_snr_db = 0.8 * (double)d.st_snr_db + 0.2 * snr;
+			}
+		}
 		double ph = TWO_PI * mid / out_rate * (double)(d.kout % (long)(out_rate * 4));	// keep the phase small
 		produced.push_back((float)(2.0 * (yi * cos(ph) - yq * sin(ph))));
 	}

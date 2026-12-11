@@ -114,7 +114,7 @@ void print(size_t &);
 
 std::list<XMLIOS>	commands;
 std::list<XMLIOS>	reply;
-std::list<MODE> 		lmodes;
+std::list<MODE> 	lmodes;
 std::list<BW> 		lbws;
 std::list<BW>		lbwCMD;
 std::list<BW>		lbwREPLY;
@@ -213,6 +213,12 @@ TAGS datatags[] = {
 
 //=====================================================================
 
+static void ucase( std::string & str)
+{
+	for (size_t n = 0; n < str.length(); n++)
+		str[n] = toupper(str[n]);
+}
+
 void print(size_t &p0, int indent)
 {
 #ifdef DEBUGXML
@@ -266,6 +272,14 @@ int getInt(size_t p0)
 	return atoi(stemp.c_str());
 }
 
+int getUnsignedLongLong(size_t p0)
+{
+	std::string stemp = getElement(p0);
+	if (stemp.length() == 0)
+		return 0;
+	return strtoull(stemp.c_str(), NULL, 10);
+}
+
 float getFloat(size_t p0)
 {
 	std::string stemp = getElement(p0);
@@ -279,9 +293,9 @@ bool getBool( size_t p0)
 	std::string stemp = getElement(p0);
 	if (stemp.length() == 0)
 		return false;
-	if (strcasecmp(stemp.c_str(), "true") == 0)
+	ucase(stemp);
+	if (stemp.find("TRUE") != std::string::npos || stemp.find("1") != std::string::npos)
 		return true;
-	if (stemp == "1") return true;
 	return false;
 }
 
@@ -543,6 +557,7 @@ void parseRIG(size_t &p0)
 //---------------------------------------------------------------------
 
 void parseDEBUG(size_t &p0){
+
 	bool val = getBool(p0);
 	xmlrig.debug = val;
 	size_t pend = tagEnd(p0);
@@ -866,13 +881,13 @@ void parseDSIZE(size_t &p1)
 void parseDMAX(size_t &p1)
 {
 	print(p1,2);
-	iosTemp.data.max = getInt(p1);
+	iosTemp.data.max = getUnsignedLongLong(p1);
 }
 
 void parseDMIN(size_t &p1)
 {
 	print(p1,2);
-	iosTemp.data.min = getInt(p1);
+	iosTemp.data.min = getUnsignedLongLong(p1);
 }
 
 void parseDRESOL(size_t &p1)

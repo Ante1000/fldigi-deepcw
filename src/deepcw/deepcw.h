@@ -31,6 +31,9 @@ public:
 	// Accuracy/delay trade-off: seconds of look-ahead before text is committed (1..4, default 2).
 	void set_delay(int seconds);
 
+	// Estimated signal-to-noise ratio (dB) of the band around the cursor (peak vs. gap power, last 6 s).
+	double snr_db() const;
+
 	// Human readable statistics / last error, for the log.
 	std::string stats();
 

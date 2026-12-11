@@ -38,9 +38,7 @@
 #  include <sys/select.h>
 #else
 #  include "compat.h"
-#  ifndef __MINGW32__
-#    define socklen_t int
-#  endif
+#  include <ws2tcpip.h>
 #endif
 
 #define DEFAULT_BUFFER_SIZE 1024
