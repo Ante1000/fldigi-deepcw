@@ -3095,6 +3095,10 @@ Fl_Check_Button *btnCWdeepcw=(Fl_Check_Button *)0;
 static void cb_btnCWdeepcw(Fl_Check_Button* o, void*) {
   progdefaults.CWdeepcw = o->value();
 progdefaults.changed = true;
+  if (btn_show_embedded_CW_controls) {
+    if (o->value()) btn_show_embedded_CW_controls->deactivate();
+    else btn_show_embedded_CW_controls->activate();
+  }
   deepcw_ui_apply();
 }
 
@@ -12286,6 +12290,7 @@ Fl_Double_Window* ConfigureDialog() {
           btn_show_embedded_CW_controls->down_box(FL_DOWN_BOX);
           btn_show_embedded_CW_controls->callback((Fl_Callback*)cb_btn_show_embedded_CW_controls);
           o->value(progdefaults.show_CW_controls);
+          if (progdefaults.CWdeepcw) o->deactivate();
         } // Fl_Check_Button* btn_show_embedded_CW_controls
         o->end();
       } // Fl_Group* o

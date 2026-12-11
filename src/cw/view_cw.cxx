@@ -78,6 +78,23 @@ bool CW_CHANNEL::garbage() const
 	return (et / n >= 0.70) || ((et + bad) / n >= 0.80);
 }
 
+// Real text: enough characters, at most 40% E/T, few invalid patterns and at least 6 different characters
+bool CW_CHANNEL::good() const
+{
+	if (ev_n < 12) return false;
+	int et = 0, bad = 0;
+	unsigned char seen[256] = {0};
+	int distinct = 0;
+	for (int i = 0; i < ev_n; i++) {
+		if (ev[i] == 1) et++;
+		else if (ev[i] == 2) bad++;
+		unsigned char c = (unsigned char)evc[i];
+		if (c && !seen[c]) { seen[c] = 1; distinct++; }
+	}
+	double n = ev_n;
+	return et / n <= 0.40 && bad / n <= 0.20 && distinct >= 6;
+}
+
 extern waterfall *wf;
 
 #define CH_SPACING 100
@@ -333,14 +350,15 @@ void CW_CHANNEL::detect_tone()
 		if ((decode_state(QUERY) == READY) ) {
 			for (size_t n = 0; n < decode_str.length(); n++) {
 				char dc = decode_str[n];
-				if (dc != ' ') ev_add((dc == 'E' || dc == 'T') ? 1 : 0);
+				if (dc != ' ') ev_add((dc == 'E' || dc == 'T') ? 1 : 0, dc);
 			}
 			for (size_t n = 0; n < decode_str.length(); n++)
 				REQ(&viewaddchr,
 					ch, 
 					(int)ch_freq, 
 					decode_str[n], (int)MODE_CW);
-			timeout = progdefaults.VIEWERtimeout * VCW_SAMPLERATE / WF_BLOCKSIZE;
+			// lines with real text (QSO) stay 4x longer than nonsense lines (E E T T Z Z ...)
+			timeout = progdefaults.VIEWERtimeout * VCW_SAMPLERATE / WF_BLOCKSIZE * (good() ? 4 : 1);
 			decode_str.clear();
 			rx_rep_buf.clear();
 		}
@@ -428,7 +446,7 @@ void view_cw::clear()
 
 // Automatic squelch correction, called once per second of audio. The manual squelch setting is the base;
 // "Auto" only adds a small, slowly changing correction to it:
-// - raised (+1 dB per detection, at most +15 dB) ONLY when at least two open channels decode clear nonsense
+// - raised (+1 dB per detection, at most +15 dB) ONLY when at least three open channels decode clear nonsense
 //   (mostly E/T or invalid patterns) and it is not the spill-over of a stronger neighbour station;
 //   ordinary signals, strong or weak, never raise it
 // - lowered (1 dB every 15 s, never below 3 dB above the noise floor, counting the manual setting) whenever
@@ -487,8 +505,8 @@ void view_cw::auto_tick()
 		}
 	}
 	// Nonsense on a single channel is usually a piece of a real call sign / weak signal, not leaking noise.
-	// Raise the squelch only when AT LEAST TWO channels produce nonsense at the same time.
-	bool garbage_seen = (gcount >= 2);
+	// Raise the squelch only when AT LEAST THREE channels produce nonsense at the same time.
+	bool garbage_seen = (gcount >= 3);
 	if (garbage_seen) for (int i = 0; i < gcount; i++) channel[gidx[i]].reset();
 	long delta = total - last_total;
 	last_total = total;

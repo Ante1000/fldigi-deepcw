@@ -96,9 +96,11 @@ struct CW_CHANNEL {
 	long ev_total;		// all events since start (activity measure)
 	bool is_open;
 	int mute;		// seconds left during which the channel is kept closed (spill-over of a strong neighbour)
-	void ev_add(char kind) { ev_total++; ev[ev_pos] = kind; ev_pos = (ev_pos + 1) & 31; if (ev_n < 32) ev_n++; }
+	char evc[32];		// the decoded characters belonging to ev[] (0 = unknown)
+	void ev_add(char kind, char c = 0) { ev_total++; ev[ev_pos] = kind; evc[ev_pos] = c; ev_pos = (ev_pos + 1) & 31; if (ev_n < 32) ev_n++; }
 	void ev_clear() { ev_n = 0; ev_pos = 0; }
 	bool garbage() const;
+	bool good() const;	// looks like real text (QSO): varied letters, not mostly E/T
 
 	double lowerwpm;
 	double upperwpm;

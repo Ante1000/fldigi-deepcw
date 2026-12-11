@@ -3805,6 +3805,10 @@ progdefaults.changed = true;}
           label {DeepCW AI decoder}
           callback {progdefaults.CWdeepcw = o->value();
 progdefaults.changed = true;
+if (btn_show_embedded_CW_controls) {
+  if (o->value()) btn_show_embedded_CW_controls->deactivate();
+  else btn_show_embedded_CW_controls->activate();
+}
 deepcw_ui_apply();}
           tooltip {Neural network (DeepCW) CW decoder; needs deepcw/model.onnx and onnxruntime. Works best with the tone at 400-1200 Hz.} xywh {330 24 155 22} down_box DOWN_BOX
           code0 {o->value(progdefaults.CWdeepcw);}
@@ -3903,6 +3907,7 @@ UI_select(__func__); UI_STATS(__func__);
 progdefaults.changed = true;}
           xywh {233 137 78 22} down_box DOWN_BOX
           code0 {o->value(progdefaults.show_CW_controls);}
+          code1 {if (progdefaults.CWdeepcw) o->deactivate();}
         }
       }
       Fl_Group {} {

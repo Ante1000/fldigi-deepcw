@@ -1483,7 +1483,7 @@ void set_mode_controls(trx_mode id)
 	if (id == MODE_CW) {
 		Status1->hide();
 		cntCW_WPM->show();
-		if (progdefaults.show_CW_controls) {
+		if (progdefaults.show_CW_controls && !progdefaults.CWdeepcw) {
 			status_group_A->hide();
 			cws_group->show();
 		} else {
@@ -5365,7 +5365,7 @@ void UI_select(std::string parent)
 		if (progStatus.lastmode == MODE_CW) {
 			Status1->hide();
 			cntCW_WPM->show();
-			if (progdefaults.show_CW_controls) {
+			if (progdefaults.show_CW_controls && !progdefaults.CWdeepcw) {
 				status_group_A->hide();
 				cws_group->show();
 			} else {
@@ -5448,7 +5448,7 @@ void UI_select(std::string parent)
 	if (progStatus.lastmode == MODE_CW) {
 		Status1->hide();
 		cntCW_WPM->show();
-		if (progdefaults.show_CW_controls) {
+		if (progdefaults.show_CW_controls && !progdefaults.CWdeepcw) {
 			status_group_A->hide();
 			cws_group->show();
 		} else {
@@ -9271,10 +9271,10 @@ void deepcw_create_bar(int xb, int wb, int xd, int wd, int Y, int H)
 		cntDeepBW->type(1);
 		cntDeepBW->arrowpx(AR);
 		cntDeepBW->unit("Hz");
-		cntDeepBW->minimum(50);
+		cntDeepBW->minimum(25);
 		cntDeepBW->maximum(700);
-		cntDeepBW->step(50);
-		cntDeepBW->lstep(50);
+		cntDeepBW->step(25);
+		cntDeepBW->lstep(25);
 		cntDeepBW->value(progdefaults.CWdeepbw);
 		cntDeepBW->callback(cb_cntDeepBW);
 		cntDeepBW->tooltip(_("DeepAI: band filter width around the cursor (Hz).\nNarrower = rejects neighbouring stations, wider = tolerates a mis-placed cursor"));
@@ -9316,6 +9316,15 @@ static void deepcw_ui_set_mode(trx_mode id)
 	if (on == applied) { put_cw_status_refresh(); return; }
 	applied = on;
 	if (MODEstatus) MODEstatus->align((on ? FL_ALIGN_CENTER : FL_ALIGN_LEFT) | FL_ALIGN_INSIDE);
+	// "Show embedded controls" has no effect while DeepAI is on (our bar stays visible)
+	if (btn_show_embedded_CW_controls) {
+		if (on) btn_show_embedded_CW_controls->deactivate();
+		else btn_show_embedded_CW_controls->activate();
+	}
+	if (id == MODE_CW && cws_group && status_group_A) {
+		if (progdefaults.show_CW_controls && !on) { status_group_A->hide(); cws_group->show(); }
+		else { cws_group->hide(); status_group_A->show(); }
+	}
 	Fl_Widget *classic_only[] = {
 		btnSQL, btnPSQL,
 		btnCWuseSOMdecoding, btnCWrcvTrack, cntCWrange, cntCWbandwidth,
