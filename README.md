@@ -8,7 +8,9 @@ Unlike the classic decoder, DeepAI does not depend on signal level, squelch or a
 - A click on the mode box switches between DeepAI and the classic decoder.
 - The Channels viewer has an adaptive auto-squelch.
 - Hamlib CAT control is included.
-- A Windows x64 installer is in the `dist` folder. Details: [DEEPCW.md](DEEPCW.md).
+- A Windows x64 installer is in the `dist` folder.
+
+Details: [DEEPCW.md](DEEPCW.md).
 
 ## Original Fldigi README
 
