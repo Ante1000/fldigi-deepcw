@@ -3090,6 +3090,12 @@ static void cb_btn_cw_tracking_defaults(Fl_Button*, void*) {
 }
 
 Fl_Check_Button *btnCWdeepcw=(Fl_Check_Button *)0;
+Fl_Counter2 *cntCWdeepatt=(Fl_Counter2 *)0;
+
+static void cb_cntCWdeepatt(Fl_Counter2* o, void*) {
+  progdefaults.CWdeepatt = (int)o->value();
+  progdefaults.changed = true;
+}
 
 static void cb_btnCWdeepcw(Fl_Check_Button* o, void*) {
   progdefaults.CWdeepcw = o->value();
@@ -12192,6 +12198,19 @@ Fl_Double_Window* ConfigureDialog() {
           btnCWdeepcw->callback((Fl_Callback*)cb_btnCWdeepcw);
           o->value(progdefaults.CWdeepcw);
         } // Fl_Check_Button* btnCWdeepcw
+        { Fl_Counter2* o = cntCWdeepatt = new Fl_Counter2(362, 50, 75, 22, _("att dB"));
+          cntCWdeepatt->tooltip(_("DeepCW: attenuation of the signal entering the DeepCW decoder (dB), applied just before the decoder.\nThe sound card input and the other decoders are not affected."));
+          cntCWdeepatt->type(1);
+          cntCWdeepatt->minimum(0);
+          cntCWdeepatt->maximum(60);
+          cntCWdeepatt->step(1);
+          cntCWdeepatt->lstep(10);
+          cntCWdeepatt->callback((Fl_Callback*)cb_cntCWdeepatt);
+          cntCWdeepatt->align(Fl_Align(FL_ALIGN_RIGHT));
+          cntCWdeepatt->when(FL_WHEN_CHANGED);
+          o->labelsize(12);
+          o->value(progdefaults.CWdeepatt);
+        } // Fl_Counter2* cntCWdeepatt
         { Fl_Check_Button* o = btnCWrcvTrack = new Fl_Check_Button(233, 108, 80, 20, gettext("Track WPM"));
           btnCWrcvTrack->tooltip(gettext("Automatic Rx speed tracking"));
           btnCWrcvTrack->down_box(FL_DOWN_BOX);

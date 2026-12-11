@@ -278,6 +278,7 @@ extern Fl_Check_Button *btn_enable_N3FJP_log;
 extern Fl_Check_Button *btn_connect_to_n3fjp;
 extern Fl_Box *box_n3fjp_connected;
 extern Fl_Check_Button *btnCWdeepcw;
+extern Fl_Counter2 *cntCWdeepatt;
 extern Fl_Check_Button *btn_N3FJP_sweet_spot;
 extern Fl_Check_Button *btn_N3FJP_modem_carrier;
 extern Fl_Check_Button *btn_enable_N3FJP_RIGTX;

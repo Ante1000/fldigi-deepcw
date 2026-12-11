@@ -599,6 +599,9 @@
         ELEM_(bool, CWdeepcw, "CWDEEPCW",                                               \
               "DeepCW neural network decoder (400-1200 Hz model, needs onnxruntime)",   \
               false)                                                                    \
+        ELEM_(int, CWdeepatt, "CWDEEPATT",                                              \
+              "DeepCW input attenuation in dB (applied just before the decoder)",       \
+              0)                                                                        \
         ELEM_(int, CWdeepbw, "CWDEEPBW",                                                \
               "DeepCW band filter width around the cursor (Hz)",                        \
               250)                                                                      \

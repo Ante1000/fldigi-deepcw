@@ -3809,6 +3809,14 @@ deepcw_ui_apply();}
           tooltip {Neural network (DeepCW) CW decoder; needs deepcw/model.onnx and onnxruntime. Works best with the tone at 400-1200 Hz.} xywh {330 24 155 22} down_box DOWN_BOX
           code0 {o->value(progdefaults.CWdeepcw);}
         }
+        Fl_Counter cntCWdeepatt {
+          label {att dB}
+          callback {progdefaults.CWdeepatt = (int)o->value();
+progdefaults.changed = true;}
+          tooltip {DeepCW: attenuation of the signal entering the DeepCW decoder (dB), applied just before the decoder.} xywh {362 50 75 22} type Simple align 8 minimum 0 maximum 60 step 1 lstep 10
+          code0 {o->labelsize(12); o->value(progdefaults.CWdeepatt);}
+          class Fl_Counter2
+        }
         Fl_Check_Button btnCWrcvTrack {
           label {Track WPM}
           callback {progdefaults.CWtrack = o->value();
