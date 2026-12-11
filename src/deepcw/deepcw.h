@@ -31,6 +31,9 @@ public:
 	// Accuracy/delay trade-off: seconds of look-ahead before text is committed (1..4, default 2).
 	void set_delay(int seconds);
 
+	// Noise level multiplier of the input normalisation (0.2..5, default 1 = estimated level).
+	void set_noise_scale(double k);
+
 	// Estimated signal-to-noise ratio (dB) of the band around the cursor (peak vs. gap power, last 6 s).
 	double snr_db() const;
 

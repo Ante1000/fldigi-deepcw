@@ -189,7 +189,7 @@ static int reflect_index(int i, int n)
 
 // returns frames*bins row-major spectrogram (normalized); frames set. false if audio too short.
 static bool audio_to_spectrogram(const float *audio, int len, const metadata &m,
-                                 std::vector<float> &out, int &frames, int nb_lo, int nb_hi, int norm_mode)
+                                 std::vector<float> &out, int &frames, int nb_lo, int nb_hi, int norm_mode, double noise_scale)
 {
 	const int N = m.fft_length, hop = m.hop_length;
 	if (len < N) return false;
@@ -228,7 +228,7 @@ static bool audio_to_spectrogram(const float *audio, int len, const metadata &m,
 		for (int f = 0; f < frames; f++)
 			for (int b = nb_lo; b <= nb_hi; b++) inb.push_back(out[(size_t)f * bins + b]);
 		std::nth_element(inb.begin(), inb.begin() + inb.size() / 2, inb.end());
-		double noise = std::max((double)inb[inb.size() / 2] / sqrt(2.0 * log(2.0)), 1e-5);
+		double noise = std::max(noise_scale * (double)inb[inb.size() / 2] / sqrt(2.0 * log(2.0)), 1e-5);
 		float pk = *std::max_element(out.begin(), out.end());
 		noise = std::max(noise, (double)pk * NOISE_LEVEL_MIN_RELATIVE_TO_PEAK);
 		for (size_t i = 0; i < out.size(); i++)
@@ -554,6 +554,8 @@ struct engine::impl {
 	std::atomic<int> delay_req;
 	std::atomic<int> nb_lo, nb_hi;	// pass band (spectrogram bins) used for the noise estimate
 	int norm_mode;
+	std::atomic<double> noise_scale_a;
+	double noise_scale;
 	int cur_delay;
 	std::atomic<bool> reset_req;
 
@@ -575,7 +577,7 @@ struct engine::impl {
 		transcript_nonempty(false), generation(0)
 	{
 		st_windows = 0; st_fail = 0; st_chars = 0; st_in_samples = 0;
-		st_ms = 0; st_in_rms = 0; st_band_rms = 0; st_snr_db = 0; nb_lo = -1; nb_hi = -1; norm_mode = getenv("DEEPCW_NORM") ? atoi(getenv("DEEPCW_NORM")) : 1; blk_acc = 0; blk_n = 0; delay_req = 0; reset_req = false; cur_delay = 2;
+		st_ms = 0; st_in_rms = 0; st_band_rms = 0; st_snr_db = 0; nb_lo = -1; nb_hi = -1; noise_scale_a = getenv("DEEPCW_NK") ? atof(getenv("DEEPCW_NK")) : 1.0; noise_scale = 1.0; norm_mode = getenv("DEEPCW_NORM") ? atoi(getenv("DEEPCW_NORM")) : 1; blk_acc = 0; blk_n = 0; delay_req = 0; reset_req = false; cur_delay = 2;
 	}
 
 	void reset_locked()
@@ -627,7 +629,8 @@ struct engine::impl {
 	{
 		std::vector<float> spec, logits;
 		int frames = 0, T = 0;
-		if (!audio_to_spectrogram(win.data(), (int)win.size(), md, spec, frames, nb_lo, nb_hi, norm_mode)) {
+		noise_scale = noise_scale_a;
+		if (!audio_to_spectrogram(win.data(), (int)win.size(), md, spec, frames, nb_lo, nb_hi, norm_mode, noise_scale)) {
 			if (is_final) st->add_window(start_frame, logits, 0, true);
 			return;
 		}
@@ -794,6 +797,8 @@ void engine::set_delay(int seconds)
 		p->cv.notify_all();
 	}
 }
+
+void engine::set_noise_scale(double k) { p->noise_scale_a = k < 0.2 ? 0.2 : (k > 5 ? 5 : k); }
 
 double engine::snr_db() const { return p->st_snr_db; }
 

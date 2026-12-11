@@ -373,6 +373,7 @@ Fl_Light_Button		*btnSQL = (Fl_Light_Button *)0;
 Fl_Light_Button		*btnPSQL = (Fl_Light_Button *)0;
 // DeepCW controls (bottom bar, shown in place of AFC/SQL/PSQL while the DeepCW decoder is active)
 static Fl_Counter2	*cntDeepBW = (Fl_Counter2 *)0;
+static Fl_Counter2	*cntDeepNoise = (Fl_Counter2 *)0;
 static Fl_Counter2	*cntDeepDelay = (Fl_Counter2 *)0;
 static bool		deepcw_bar_on = false;
 Fl_Check_Button		*btnMVAutoSql = (Fl_Check_Button *)0;
@@ -9209,6 +9210,12 @@ static void cb_cntDeepBW(Fl_Widget *w, void *)
 	if (wf) wf->Bandwidth((int)progdefaults.CWdeepbw);	// the cursor frame shows the DeepAI band
 }
 
+static void cb_cntDeepNoise(Fl_Widget *w, void *)
+{
+	progdefaults.CWdeepnoise = ((Fl_Counter2 *)w)->value();
+	progdefaults.changed = true;
+}
+
 static void cb_cntDeepDelay(Fl_Widget *w, void *)
 {
 	progdefaults.CWdeepdelay = (int)((Fl_Counter2 *)w)->value();
@@ -9239,6 +9246,22 @@ void deepcw_create_bar(int xb, int wb, int xd, int wd, int Y, int H)
 	cntDeepDelay->callback(cb_cntDeepDelay);
 	cntDeepDelay->tooltip(_("DeepAI: decode delay in seconds.\nLonger = better accuracy (word spacing), text appears later"));
 	cntDeepDelay->hide();
+
+	// noise level setting: takes the place of the "DeepAI" status box (Status2)
+	if (Status2 && status_group_A) {
+		cntDeepNoise = new Fl_Counter2(Status2->x(), Status2->y(), Status2->w(), Status2->h(), "");
+		cntDeepNoise->type(1);
+		cntDeepNoise->minimum(0.5);
+		cntDeepNoise->maximum(4.0);
+		cntDeepNoise->step(0.1);
+		cntDeepNoise->lstep(0.5);
+		cntDeepNoise->value(progdefaults.CWdeepnoise);
+		cntDeepNoise->callback(cb_cntDeepNoise);
+		cntDeepNoise->tooltip(_("DeepAI: noise level setting (multiplier, default 2.0).\nLower = more sensitive to weak signals but more false characters,\nhigher = fewer false characters but weak signals may be missed."));
+		cntDeepNoise->hide();
+		status_group->remove(cntDeepNoise);
+		status_group_A->add(cntDeepNoise);
+	}
 }
 
 static void deepcw_layout()
@@ -9275,8 +9298,10 @@ static void deepcw_ui_set_mode(trx_mode id)
 			cntDeepBW->value(progdefaults.CWdeepbw);
 			cntDeepDelay->value(progdefaults.CWdeepdelay);
 			cntDeepBW->show(); cntDeepDelay->show();
+			if (cntDeepNoise) { cntDeepNoise->value(progdefaults.CWdeepnoise); cntDeepNoise->show(); Status2->hide(); }
 		} else {
 			cntDeepBW->hide(); cntDeepDelay->hide();
+			if (cntDeepNoise) { cntDeepNoise->hide(); Status2->show(); }
 			btnAFC->show();
 			if (progdefaults.show_psm_btn) { btnPSQL->show(); btnSQL->hide(); }
 			else { btnSQL->show(); btnPSQL->hide(); }

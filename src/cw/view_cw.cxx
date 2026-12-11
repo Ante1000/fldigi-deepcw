@@ -63,14 +63,15 @@ static inline double vcw_squelch()
 // Garbage = noise decoded as morse: mostly E/T (single elements), or many invalid patterns
 bool CW_CHANNEL::garbage() const
 {
-	if (ev_n < 12) return false;
+	if (ev_n < 24) return false;
 	int et = 0, bad = 0;
 	for (int i = 0; i < ev_n; i++) {
 		if (ev[i] == 1) et++;
 		else if (ev[i] == 2) bad++;
 	}
 	double n = ev_n;
-	return (et / n >= 0.55) || (bad / n >= 0.30) || ((et + bad) / n >= 0.65);
+	// only clear nonsense counts: mostly E/T ("E E T T E"), or E/T together with invalid patterns
+	return (et / n >= 0.70) || ((et + bad) / n >= 0.80);
 }
 
 extern waterfall *wf;
@@ -422,44 +423,44 @@ void view_cw::clear()
 
 // Automatic squelch correction, called once per second of audio. The manual squelch setting is the base;
 // "Auto" only adds a small, slowly changing correction to it:
-// - a channel above the threshold that decodes garbage (mostly E/T or invalid patterns) raises the threshold
-//   just above that channel's level (at most +15 dB)
-// - when nothing at all is decoded for 20 s the threshold is lowered by 0.5 dB every 10 s, towards the noise
-//   level (never below 3 dB above the noise floor)
+// - raised (+1 dB per detection, at most +15 dB) ONLY when an open channel decodes clear nonsense
+//   (mostly E/T or invalid patterns); ordinary signals never raise it
+// - lowered (0.5 dB every 5 s, never below 3 dB above the noise floor) ONLY when there are tones in the
+//   spectrum (closed channels clearly above the noise) and nothing at all has been decoded for 10 s
 // - while text is decoded fine, a raised correction relaxes by 0.25 dB per 30 s
 void view_cw::auto_tick()
 {
 	const double OFF_MAX = 15.0;
 	double manual = progStatus.VIEWER_cwsquelch;
-	bool raised = false;
-	double need = vcw_off;
+	double eff = manual + vcw_off;
+	bool garbage_seen = false, tones_closed = false;
 	long total = 0;
 	for (int n = 0; n < nchannels; n++) {
 		CW_CHANNEL &c = channel[n];
 		total += c.ev_total;
-		if (!c.is_open || !c.garbage()) continue;
-		if (c.metric + 1.0 - manual > need) need = c.metric + 1.0 - manual;
-		c.reset();
-		raised = true;
+		if (c.is_open) {
+			if (c.garbage()) { garbage_seen = true; c.reset(); }
+		} else if (c.metric > 8.0 && c.metric < eff) {
+			tones_closed = true;
+		}
 	}
 	long delta = total - last_total;
 	last_total = total;
-	if (raised) {
-		vcw_off = std::min(OFF_MAX, need);
+	if (garbage_seen) {
+		vcw_off = std::min(OFF_MAX, vcw_off + 1.0);
 		quiet_ticks = 0;
 		idle_ticks = 0;
-	} else if (delta <= 0) {
-		if (++idle_ticks >= 20) {
-			idle_ticks = 10;
-			vcw_off -= 0.5;
-		}
-	} else {
+	} else if (delta > 0) {
 		idle_ticks = 0;
 		if (vcw_off > 0 && ++quiet_ticks >= 30) {
 			quiet_ticks = 0;
 			vcw_off = std::max(0.0, vcw_off - 0.25);
 		}
-	}
+	} else if (tones_closed) {
+		if (++idle_ticks >= 10 && (idle_ticks - 10) % 5 == 0)
+			vcw_off -= 0.5;
+	} else
+		idle_ticks = 0;
 	if (manual + vcw_off < 3.0) vcw_off = 3.0 - manual;
 	REQ(&viewer_auto_sql_display, vcw_off);
 }

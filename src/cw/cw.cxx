@@ -983,6 +983,7 @@ void cw::deepcw_feed(const double *buf, int len)
 	if (bw < 100) bw = 100;
 	if (bw > 700) bw = 700;
 	dcw->set_delay(progdefaults.CWdeepdelay);
+	dcw->set_noise_scale(progdefaults.CWdeepnoise);
 	dcw->process(buf, len, samplerate, frequency, bw);
 	deepcw_diag(buf, len);
 	std::string txt;
