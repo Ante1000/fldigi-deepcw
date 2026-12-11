@@ -90,6 +90,7 @@ class FL_EXPORT My_Counter : public Fl_Valuator {
   Fl_Color textcolor_;
   Fl_Color bkcolor_;
   double lstep_;
+  int arrow_px_;
   uchar mouseobj;
   static void repeat_callback(void *);
   int calc_mouseobj();
@@ -112,6 +113,9 @@ public:
     \param[in] a large step increment.
   */
   void lstep(double a) {lstep_ = a;}
+
+  /** Fixed width (pixels) of the arrow buttons of a simple (single arrow) counter; 0 = 20% of the width. */
+  void arrowpx(int a) {arrow_px_ = a;}
 
   /**
     Sets the increments for the normal and large step buttons.

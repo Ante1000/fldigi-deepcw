@@ -106,6 +106,7 @@ CW_CHANNEL::CW_CHANNEL() {
 	ev_clear();
 	ev_total = 0;
 	is_open = false;
+	mute = 0;
 
 	}
 
@@ -318,7 +319,7 @@ void CW_CHANNEL::detect_tone()
 	CWupper = norm_sig + 0.1;
 	CWlower = norm_sig - 0.1;
 
-	if (metric > vcw_squelch()) {
+	if (mute <= 0 && metric > vcw_squelch()) {
 		is_open = true;
 
 		if ((value >= CWupper) && (cw_receive_state != KEYDOWN))
@@ -424,7 +425,8 @@ void view_cw::clear()
 // Automatic squelch correction, called once per second of audio. The manual squelch setting is the base;
 // "Auto" only adds a small, slowly changing correction to it:
 // - raised (+1 dB per detection, at most +15 dB) ONLY when an open channel decodes clear nonsense
-//   (mostly E/T or invalid patterns); ordinary signals never raise it
+//   (mostly E/T or invalid patterns) and it is not the spill-over of a stronger neighbour station;
+//   ordinary signals, strong or weak, never raise it
 // - lowered (0.5 dB every 5 s, never below 3 dB above the noise floor) ONLY when there are tones in the
 //   spectrum (closed channels clearly above the noise) and nothing at all has been decoded for 10 s
 // - while text is decoded fine, a raised correction relaxes by 0.25 dB per 30 s
@@ -438,8 +440,19 @@ void view_cw::auto_tick()
 	for (int n = 0; n < nchannels; n++) {
 		CW_CHANNEL &c = channel[n];
 		total += c.ev_total;
+		if (c.mute > 0) c.mute--;
 		if (c.is_open) {
-			if (c.garbage()) { garbage_seen = true; c.reset(); }
+			if (c.garbage()) {
+				// a clearly stronger channel within +-2 channels: this is spill-over of that station
+				// (keying sidebands / filter skirts), not noise -> keep this channel closed for a while,
+				// but do not raise the squelch correction because of it
+				bool spill = false;
+				for (int k = std::max(0, n - 2); k <= std::min(nchannels - 1, n + 2); k++)
+					if (k != n && channel[k].is_open && channel[k].metric > c.metric + 3.0) spill = true;
+				if (spill) c.mute = 30;
+				else garbage_seen = true;
+				c.reset();
+			}
 		} else if (c.metric > 8.0 && c.metric < eff) {
 			tones_closed = true;
 		}

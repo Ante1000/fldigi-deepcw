@@ -95,6 +95,7 @@ struct CW_CHANNEL {
 	int ev_n, ev_pos;
 	long ev_total;		// all events since start (activity measure)
 	bool is_open;
+	int mute;		// seconds left during which the channel is kept closed (spill-over of a strong neighbour)
 	void ev_add(char kind) { ev_total++; ev[ev_pos] = kind; ev_pos = (ev_pos + 1) & 31; if (ev_n < 32) ev_n++; }
 	void ev_clear() { ev_n = 0; ev_pos = 0; }
 	bool garbage() const;

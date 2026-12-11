@@ -77,14 +77,15 @@ void create_status_group ( int X, int Y, int W, int Hstatus)
 
 		Status1 = new Fl_Box(
 			rightof(MODEstatus), Y,
-			80, Hstatus, "STATUS1");
+			56, Hstatus, "STATUS1");
 		Status1->box(FL_DOWN_BOX);
 		Status1->color(FL_BACKGROUND2_COLOR);
 		Status1->align(FL_ALIGN_LEFT|FL_ALIGN_INSIDE);
 
 		cntCW_WPM = new Fl_Counter2(
 			rightof(MODEstatus), Y,
-			80, Hstatus, "");
+			56, Hstatus, "");
+		cntCW_WPM->arrowpx(14);
 		cntCW_WPM->callback(cb_cntCW_WPM);
 		cntCW_WPM->minimum(progdefaults.CWlowerlimit);
 		cntCW_WPM->maximum(progdefaults.CWupperlimit);
@@ -105,7 +106,7 @@ void create_status_group ( int X, int Y, int W, int Hstatus)
 			status_group_A->box(FL_FLAT_BOX);
 			Status2 = new Fl_Box(
 				status_group_A->x(), Y,
-				80, Hstatus, "STATUS2");
+				112, Hstatus, "STATUS2");
 			Status2->box(FL_DOWN_BOX);
 			Status2->color(FL_BACKGROUND2_COLOR);
 			Status2->align(FL_ALIGN_LEFT|FL_ALIGN_INSIDE);
@@ -175,6 +176,7 @@ void create_status_group ( int X, int Y, int W, int Hstatus)
 					gp1->x(), YB, 90, HB, "");
 				cntcwsrange->tooltip(gettext("Range +/- wpm"));
 				cntcwsrange->type(1);
+				cntcwsrange->arrowpx(14);
 				cntcwsrange->box(FL_UP_BOX);
 				cntcwsrange->color(FL_BACKGROUND_COLOR);
 				cntcwsrange->selection_color(FL_INACTIVE_COLOR);
@@ -299,7 +301,9 @@ void create_status_group ( int X, int Y, int W, int Hstatus)
 		cntTxLevel->value(0);
 		cntTxLevel->callback((Fl_Callback*)cb_cntTxLevel);
 		cntTxLevel->value(progStatus.txlevel);
-		cntTxLevel->step(0.1);
+		cntTxLevel->type(1);
+		cntTxLevel->arrowpx(14);
+		cntTxLevel->step(1.0);
 		cntTxLevel->lstep(1.0);
 		cntTxLevel->tooltip(_("Tx level attenuator (dB)"));
 
@@ -2786,7 +2790,7 @@ Logging_frame->resizable(NFtabs);
 								mvgroup->w(), 22);
 						g->box(FL_DOWN_BOX);
 				// squelch
-						mvsquelch = new Fl_Value_Slider2(g->x(), g->y(), g->w() - 75 - 82, g->h());
+						mvsquelch = new Fl_Value_Slider2(g->x(), g->y(), g->w() - 65 - 78, g->h());
 						mvsquelch->type(FL_HOR_NICE_SLIDER);
 						mvsquelch->range(-3.0, 6.0);
 						mvsquelch->value(progStatus.VIEWER_psksquelch);
@@ -2798,7 +2802,7 @@ Logging_frame->resizable(NFtabs);
 
 					// automatic squelch (CW channels)
 						btnMVAutoSql = new Fl_Check_Button(
-										mvsquelch->x() + mvsquelch->w(), g->y(), 82, g->h(), _("Auto"));
+										mvsquelch->x() + mvsquelch->w(), g->y(), 78, g->h(), _("Auto"));
 						btnMVAutoSql->down_box(FL_DOWN_BOX);
 						btnMVAutoSql->value(progdefaults.CWviewAutoSql);
 						btnMVAutoSql->callback(cb_btnMVAutoSql);
@@ -2807,7 +2811,7 @@ Logging_frame->resizable(NFtabs);
 					// clear button
 						btnClearMViewer = new Fl_Button(
 										btnMVAutoSql->x() + btnMVAutoSql->w(), g->y(),
-										75, g->h(),
+										65, g->h(),
 										icons::make_icon_label(_("Clear"), edit_clear_icon));
 						btnClearMViewer->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
 						icons::set_icon_label(btnClearMViewer);

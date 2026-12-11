@@ -9225,19 +9225,13 @@ static void cb_cntDeepDelay(Fl_Widget *w, void *)
 // Creates the two DeepAI bottom-bar controls; called from create_status_group() while status_group is open.
 void deepcw_create_bar(int xb, int wb, int xd, int wd, int Y, int H)
 {
-	cntDeepBW = new Fl_Counter2(xb, Y, wb, H, "");
-	cntDeepBW->type(1);
-	cntDeepBW->minimum(100);
-	cntDeepBW->maximum(700);
-	cntDeepBW->step(50);
-	cntDeepBW->lstep(50);
-	cntDeepBW->value(progdefaults.CWdeepbw);
-	cntDeepBW->callback(cb_cntDeepBW);
-	cntDeepBW->tooltip(_("DeepAI: band filter width around the cursor (Hz).\nNarrower = rejects neighbouring stations, wider = tolerates a mis-placed cursor"));
-	cntDeepBW->hide();
+	const int DW = 56;	// width of the DeepAI counters (same as the transmit WPM counter)
+	const int AR = 14;	// arrow width, same for all counters of the bar
 
-	cntDeepDelay = new Fl_Counter2(xd, Y, wd, H, "");
+	// decode delay: in the place of the AFC button
+	cntDeepDelay = new Fl_Counter2(xb, Y, wb, H, "");
 	cntDeepDelay->type(1);
+	cntDeepDelay->arrowpx(AR);
 	cntDeepDelay->minimum(1);
 	cntDeepDelay->maximum(4);
 	cntDeepDelay->step(1);
@@ -9247,10 +9241,13 @@ void deepcw_create_bar(int xb, int wb, int xd, int wd, int Y, int H)
 	cntDeepDelay->tooltip(_("DeepAI: decode delay in seconds.\nLonger = better accuracy (word spacing), text appears later"));
 	cntDeepDelay->hide();
 
-	// noise level setting: takes the place of the "DeepAI" status box (Status2)
+	// noise level and band width: replace the Status2 box (they live in status_group_A)
+	cntDeepBW = 0;
+	cntDeepNoise = 0;
 	if (Status2 && status_group_A) {
-		cntDeepNoise = new Fl_Counter2(Status2->x(), Status2->y(), Status2->w(), Status2->h(), "");
+		cntDeepNoise = new Fl_Counter2(Status2->x(), Status2->y(), DW, Status2->h(), "");
 		cntDeepNoise->type(1);
+		cntDeepNoise->arrowpx(AR);
 		cntDeepNoise->minimum(0.5);
 		cntDeepNoise->maximum(4.0);
 		cntDeepNoise->step(0.1);
@@ -9261,14 +9258,27 @@ void deepcw_create_bar(int xb, int wb, int xd, int wd, int Y, int H)
 		cntDeepNoise->hide();
 		status_group->remove(cntDeepNoise);
 		status_group_A->add(cntDeepNoise);
+
+		cntDeepBW = new Fl_Counter2(Status2->x() + DW, Status2->y(), DW, Status2->h(), "");
+		cntDeepBW->type(1);
+		cntDeepBW->arrowpx(AR);
+		cntDeepBW->minimum(100);
+		cntDeepBW->maximum(700);
+		cntDeepBW->step(50);
+		cntDeepBW->lstep(50);
+		cntDeepBW->value(progdefaults.CWdeepbw);
+		cntDeepBW->callback(cb_cntDeepBW);
+		cntDeepBW->tooltip(_("DeepAI: band filter width around the cursor (Hz).\nNarrower = rejects neighbouring stations, wider = tolerates a mis-placed cursor"));
+		cntDeepBW->hide();
+		status_group->remove(cntDeepBW);
+		status_group_A->add(cntDeepBW);
 	}
 }
 
 static void deepcw_layout()
 {
-	if (!cntDeepBW || !cntDeepDelay) return;
-	cntDeepBW->resize(btnAFC->x(), btnAFC->y(), btnAFC->w(), btnAFC->h());
-	cntDeepDelay->resize(btnSQL->x(), btnSQL->y(), btnSQL->w(), btnSQL->h());
+	if (!cntDeepDelay) return;
+	cntDeepDelay->resize(btnAFC->x(), btnAFC->y(), btnAFC->w(), btnAFC->h());
 }
 
 static void deepcw_ui_set_mode(trx_mode id)

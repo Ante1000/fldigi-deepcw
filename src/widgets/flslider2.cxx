@@ -107,7 +107,7 @@ void My_Counter::draw() {
     xx[3] = x()+w()-2*W; ww[3] = W;
     xx[4] = x()+w()-1*W; ww[4] = W;
   } else {
-    int W = w()*20/100;
+    int W = arrow_px_ ? arrow_px_ : w()*20/100;
     xx[1] = 0;	         ww[1] = 0;
     xx[2] = x();	 ww[2] = W;
     xx[0] = x()+W;	 ww[0] = w()-2*W;
@@ -173,7 +173,7 @@ int My_Counter::calc_mouseobj() {
     if (Fl::event_inside(x()+w()-2*W, y(), W, h())) return 3;
     if (Fl::event_inside(x()+w()-W, y(), W, h())) return 4;
   } else {
-    int W = w()*20/100;
+    int W = arrow_px_ ? arrow_px_ : w()*20/100;
     if (Fl::event_inside(x(), y(), W, h())) return 2;
     if (Fl::event_inside(x()+w()-W, y(), W, h())) return 3;
   }
@@ -256,6 +256,7 @@ My_Counter::My_Counter(int X, int Y, int W, int H, const char* L)
   bounds(-1000000.0, 1000000.0);
   Fl_Valuator::step(1, 10);
   lstep_ = 1.0;
+  arrow_px_ = 0;
   mouseobj = 0;
   textfont_ = FL_HELVETICA;
   textsize_ = FL_NORMAL_SIZE;
