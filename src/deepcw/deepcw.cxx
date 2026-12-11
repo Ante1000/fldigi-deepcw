@@ -189,7 +189,7 @@ static int reflect_index(int i, int n)
 
 // returns frames*bins row-major spectrogram (normalized); frames set. false if audio too short.
 static bool audio_to_spectrogram(const float *audio, int len, const metadata &m,
-                                 std::vector<float> &out, int &frames)
+                                 std::vector<float> &out, int &frames, int nb_lo, int nb_hi, int norm_mode)
 {
 	const int N = m.fft_length, hop = m.hop_length;
 	if (len < N) return false;
@@ -220,6 +220,21 @@ static bool audio_to_spectrogram(const float *audio, int len, const metadata &m,
 	}
 
 	// normalise: noise level estimated from quantile (Rayleigh), then log1p
+	if (norm_mode == 1 && nb_lo >= 0 && nb_hi >= nb_lo && nb_hi < bins && (nb_hi - nb_lo + 1) < bins) {
+		// band-limited input: the model was trained on full-band noise, so estimate the noise level from the
+		// pass band only (median, robust against the keyed tone) instead of from the whole (mostly empty) band
+		std::vector<float> inb;
+		inb.reserve((size_t)frames * (nb_hi - nb_lo + 1));
+		for (int f = 0; f < frames; f++)
+			for (int b = nb_lo; b <= nb_hi; b++) inb.push_back(out[(size_t)f * bins + b]);
+		std::nth_element(inb.begin(), inb.begin() + inb.size() / 2, inb.end());
+		double noise = std::max((double)inb[inb.size() / 2] / sqrt(2.0 * log(2.0)), 1e-5);
+		float pk = *std::max_element(out.begin(), out.end());
+		noise = std::max(noise, (double)pk * NOISE_LEVEL_MIN_RELATIVE_TO_PEAK);
+		for (size_t i = 0; i < out.size(); i++)
+			out[i] = (float)log1p((double)out[i] / (float)noise);
+		return true;
+	}
 	std::vector<float> sorted(out);
 	size_t qi = (size_t)floor(m.noise_quantile * (double)(sorted.size() - 1));
 	std::nth_element(sorted.begin(), sorted.begin() + qi, sorted.end());
@@ -537,6 +552,8 @@ struct engine::impl {
 	double blk_acc; int blk_n; std::deque<float> blk_ring;	// band power per 50 ms block (S/N estimate)
 	std::string last_err;
 	std::atomic<int> delay_req;
+	std::atomic<int> nb_lo, nb_hi;	// pass band (spectrogram bins) used for the noise estimate
+	int norm_mode;
 	int cur_delay;
 	std::atomic<bool> reset_req;
 
@@ -558,7 +575,7 @@ struct engine::impl {
 		transcript_nonempty(false), generation(0)
 	{
 		st_windows = 0; st_fail = 0; st_chars = 0; st_in_samples = 0;
-		st_ms = 0; st_in_rms = 0; st_band_rms = 0; st_snr_db = 0; blk_acc = 0; blk_n = 0; delay_req = 0; reset_req = false; cur_delay = 2;
+		st_ms = 0; st_in_rms = 0; st_band_rms = 0; st_snr_db = 0; nb_lo = -1; nb_hi = -1; norm_mode = getenv("DEEPCW_NORM") ? atoi(getenv("DEEPCW_NORM")) : 1; blk_acc = 0; blk_n = 0; delay_req = 0; reset_req = false; cur_delay = 2;
 	}
 
 	void reset_locked()
@@ -610,7 +627,7 @@ struct engine::impl {
 	{
 		std::vector<float> spec, logits;
 		int frames = 0, T = 0;
-		if (!audio_to_spectrogram(win.data(), (int)win.size(), md, spec, frames)) {
+		if (!audio_to_spectrogram(win.data(), (int)win.size(), md, spec, frames, nb_lo, nb_hi, norm_mode)) {
 			if (is_final) st->add_window(start_frame, logits, 0, true);
 			return;
 		}
@@ -877,6 +894,16 @@ void engine::process(const double *buf, int len, int in_rate, double tone_hz, do
 		}
 		for (int i = 0; i < N; i++) d.taps[i] /= sum;
 		d.taps_bw = bw_hz;
+	}
+	{
+		const double bin_hz = out_rate / d.md.fft_length;
+		int lo = 0, hi = d.md.freq_bins - 1;
+		if (filt) {
+			lo = (int)floor((mid - 0.5 * bw_hz - d.md.min_hz) / bin_hz);
+			hi = (int)ceil((mid + 0.5 * bw_hz - d.md.min_hz) / bin_hz);
+			lo = std::max(lo, 0); hi = std::min(hi, d.md.freq_bins - 1);
+		}
+		d.nb_lo = lo; d.nb_hi = hi;
 	}
 	const int NT = filt ? (int)d.taps.size() : 1;
 	std::vector<float> produced;

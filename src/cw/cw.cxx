@@ -983,17 +983,7 @@ void cw::deepcw_feed(const double *buf, int len)
 	if (bw < 100) bw = 100;
 	if (bw > 700) bw = 700;
 	dcw->set_delay(progdefaults.CWdeepdelay);
-	// optional attenuation just before the decoder (user setting "att dB")
-	static std::vector<double> att_buf;
-	const double *dbuf = buf;
-	int att = progdefaults.CWdeepatt;
-	if (att > 0) {
-		double g = pow(10.0, -std::min(att, 80) / 20.0);
-		att_buf.resize(len);
-		for (int i = 0; i < len; i++) att_buf[i] = buf[i] * g;
-		dbuf = &att_buf[0];
-	}
-	dcw->process(dbuf, len, samplerate, frequency, bw);
+	dcw->process(buf, len, samplerate, frequency, bw);
 	deepcw_diag(buf, len);
 	std::string txt;
 	if (dcw->get_text(txt))

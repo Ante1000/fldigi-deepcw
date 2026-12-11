@@ -4520,18 +4520,10 @@ void viewer_sql_ui_update()
 {
 	if (!btnMVAutoSql || !mvsquelch) return;
 	bool cw = active_modem && active_modem->get_mode() == MODE_CW;
-	if (cw) btnMVAutoSql->show(); else btnMVAutoSql->hide();
+	if (cw) btnMVAutoSql->activate(); else btnMVAutoSql->deactivate();
 	btnMVAutoSql->value(progdefaults.CWviewAutoSql);
-	if (cw && progdefaults.CWviewAutoSql) {
-		mvsquelch->deactivate();
-	} else {
-		mvsquelch->activate();
-		if (cw) {
-			mvsquelch->value(progStatus.VIEWER_cwsquelch);
-			if (sldrViewerSquelch) sldrViewerSquelch->value(progStatus.VIEWER_cwsquelch);
-		}
-	}
-	mvsquelch->redraw();
+	if (!progdefaults.CWviewAutoSql || !cw) btnMVAutoSql->label("Auto");
+	btnMVAutoSql->redraw();
 }
 
 void cb_btnMVAutoSql(Fl_Widget *w, void *d)
@@ -4541,12 +4533,14 @@ void cb_btnMVAutoSql(Fl_Widget *w, void *d)
 	viewer_sql_ui_update();
 }
 
-// called (GUI thread, via REQ) by the CW channel decoder with its current automatic threshold (dB)
-void viewer_auto_sql_display(double thr)
+// called (GUI thread, via REQ) by the CW channel decoder: current automatic correction of the squelch (dB)
+void viewer_auto_sql_display(double off)
 {
-	if (!mvsquelch || !active_modem || active_modem->get_mode() != MODE_CW || !progdefaults.CWviewAutoSql) return;
-	mvsquelch->value(thr);
-	if (sldrViewerSquelch) sldrViewerSquelch->value(thr);
+	if (!btnMVAutoSql || !progdefaults.CWviewAutoSql) return;
+	char b[24];
+	snprintf(b, sizeof(b), "Auto %+.1f", off);
+	btnMVAutoSql->copy_label(b);
+	btnMVAutoSql->redraw();
 }
 
 void cb_btnClearMViewer(Fl_Widget *w, void *d)
@@ -9256,6 +9250,7 @@ static void deepcw_layout()
 
 static void deepcw_ui_set_mode(trx_mode id)
 {
+	viewer_sql_ui_update();
 	static bool applied = false;
 	bool on = (id == MODE_CW) && progdefaults.CWdeepcw;
 	if (on == applied) { put_cw_status_refresh(); return; }

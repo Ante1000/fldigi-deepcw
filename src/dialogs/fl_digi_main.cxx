@@ -2786,7 +2786,7 @@ Logging_frame->resizable(NFtabs);
 								mvgroup->w(), 22);
 						g->box(FL_DOWN_BOX);
 				// squelch
-						mvsquelch = new Fl_Value_Slider2(g->x(), g->y(), g->w() - 75 - 52, g->h());
+						mvsquelch = new Fl_Value_Slider2(g->x(), g->y(), g->w() - 75 - 82, g->h());
 						mvsquelch->type(FL_HOR_NICE_SLIDER);
 						mvsquelch->range(-3.0, 6.0);
 						mvsquelch->value(progStatus.VIEWER_psksquelch);
@@ -2798,12 +2798,11 @@ Logging_frame->resizable(NFtabs);
 
 					// automatic squelch (CW channels)
 						btnMVAutoSql = new Fl_Check_Button(
-										mvsquelch->x() + mvsquelch->w(), g->y(), 52, g->h(), _("Auto"));
+										mvsquelch->x() + mvsquelch->w(), g->y(), 82, g->h(), _("Auto"));
 						btnMVAutoSql->down_box(FL_DOWN_BOX);
 						btnMVAutoSql->value(progdefaults.CWviewAutoSql);
 						btnMVAutoSql->callback(cb_btnMVAutoSql);
-						btnMVAutoSql->tooltip(_("CW channels: automatic squelch\nNoise floor and garbage (E T E T ...) analysis with long time constants.\nThe slider then shows the current automatic level."));
-						btnMVAutoSql->hide();
+						btnMVAutoSql->tooltip(_("CW channels: automatic squelch\nNoise floor and garbage (E T E T ...) analysis with long time constants.\nAdjusts the manual squelch setting (slider) slowly: raises it when garbage is decoded,\nlowers it towards the noise when nothing is decoded. The label shows the correction in dB."));
 
 					// clear button
 						btnClearMViewer = new Fl_Button(
