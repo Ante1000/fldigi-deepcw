@@ -431,8 +431,8 @@ void view_cw::clear()
 // - raised (+1 dB per detection, at most +15 dB) ONLY when an open channel decodes clear nonsense
 //   (mostly E/T or invalid patterns) and it is not the spill-over of a stronger neighbour station;
 //   ordinary signals, strong or weak, never raise it
-// - lowered (1 dB every 10 s, never below 3 dB above the noise floor) ONLY when there are tones in the
-//   spectrum (closed channels clearly above the noise) and nothing at all has been decoded for 10 s
+// - lowered (1 dB every 15 s, never below 3 dB above the noise floor, counting the manual setting) whenever
+//   nothing is decoded and no nonsense appears; not for 60 s after a raise
 // - while text is decoded fine, a raised correction relaxes by 1 dB per 60 s
 void view_cw::auto_tick()
 {
@@ -490,18 +490,23 @@ void view_cw::auto_tick()
 	if (garbage_seen) {
 		vcw_off = std::min(OFF_MAX, vcw_off + 1.0);
 		quiet_ticks = 0;
-		idle_ticks = 0;
+		idle_ticks = -45;	// no lowering for 60 s after a raise
 	} else if (delta > 0) {
-		idle_ticks = 0;
+		// text is being decoded fine: a raised correction relaxes slowly
+		if (idle_ticks > 0) idle_ticks = 0;
 		if (vcw_off > 0 && ++quiet_ticks >= 60) {
 			quiet_ticks = 0;
 			vcw_off = std::max(0.0, vcw_off - 1.0);
 		}
-	} else if (tones_closed) {
-		if (++idle_ticks >= 10 && (idle_ticks - 10) % 10 == 0)
+	} else {
+		// nothing decoded and no nonsense: slowly lower the correction (1 dB per 15 s) down to
+		// about 3 dB above the noise floor (manual setting + correction)
+		quiet_ticks = 0;
+		if (++idle_ticks >= 15) {
+			idle_ticks = 0;
 			vcw_off -= 1.0;
-	} else
-		idle_ticks = 0;
+		}
+	}
 	if (manual + vcw_off < 3.0) vcw_off = std::ceil(3.0 - manual);
 	REQ(&viewer_auto_sql_display, vcw_off);
 }

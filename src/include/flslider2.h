@@ -23,6 +23,7 @@
 #ifndef FL_SLIDER2_
 #define FL_SLIDER2_
 
+#include <string.h>
 #include <FL/Fl_Slider.H>
 #include <FL/Fl_Value_Slider.H>
 #include <FL/Fl_Value_Input.H>
@@ -91,6 +92,7 @@ class FL_EXPORT My_Counter : public Fl_Valuator {
   Fl_Color bkcolor_;
   double lstep_;
   int arrow_px_;
+  char unit_[12];
   uchar mouseobj;
   static void repeat_callback(void *);
   int calc_mouseobj();
@@ -116,6 +118,7 @@ public:
 
   /** Fixed width (pixels) of the arrow buttons of a simple (single arrow) counter; 0 = 20% of the width. */
   void arrowpx(int a) {arrow_px_ = a;}
+  void unit(const char *u) {strncpy(unit_, u ? u : "", sizeof(unit_) - 1); unit_[sizeof(unit_) - 1] = 0;}
 
   /**
     Sets the increments for the normal and large step buttons.

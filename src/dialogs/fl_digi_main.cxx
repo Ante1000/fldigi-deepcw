@@ -95,7 +95,7 @@ void create_status_group ( int X, int Y, int W, int Hstatus)
 		MODEstatus->align(FL_ALIGN_LEFT|FL_ALIGN_INSIDE);
 		MODEstatus->callback(status_cb, (void *)0);
 		MODEstatus->when(FL_WHEN_CHANGED);
-		MODEstatus->tooltip(_("Left click: change mode\nRight click: configure"));
+		MODEstatus->tooltip(_("Left click: change mode\nCW: left click switches the DeepAI / classic decoder, Shift+left click opens the mode menu\nRight click: configure"));
 
 		Status1 = new Fl_Box(
 			rightof(MODEstatus), Y,
@@ -108,6 +108,7 @@ void create_status_group ( int X, int Y, int W, int Hstatus)
 			rightof(MODEstatus), Y,
 			bwCounter, Hstatus, "");
 		cntCW_WPM->arrowpx(14);
+		cntCW_WPM->unit("WPM");
 		cntCW_WPM->callback(cb_cntCW_WPM);
 		cntCW_WPM->minimum(progdefaults.CWlowerlimit);
 		cntCW_WPM->maximum(progdefaults.CWupperlimit);
@@ -328,6 +329,7 @@ void create_status_group ( int X, int Y, int W, int Hstatus)
 		cntTxLevel->value(progStatus.txlevel);
 		cntTxLevel->type(1);
 		cntTxLevel->arrowpx(14);
+		cntTxLevel->unit("dB");
 		cntTxLevel->step(1.0);
 		cntTxLevel->lstep(1.0);
 		cntTxLevel->tooltip(_("Tx level attenuator (dB)"));

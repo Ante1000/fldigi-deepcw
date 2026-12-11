@@ -4321,6 +4321,16 @@ void status_cb(Fl_Widget *b, void *arg)
 		else if (md >= MODE_CONTESTIA_FIRST && md <= MODE_CONTESTIA_LAST) open_config(TAB_CONTESTIA);
 	}
 	else {
+		// CW: left click switches between the DeepAI and the classic decoder (Shift = mode menu)
+		if (active_modem && active_modem->get_mode() == MODE_CW && !(Fl::event_state() & FL_SHIFT)) {
+			progdefaults.CWdeepcw = !progdefaults.CWdeepcw;
+			progdefaults.changed = true;
+			if (btnCWdeepcw) btnCWdeepcw->value(progdefaults.CWdeepcw);
+			deepcw_ui_apply();
+			static_cast<Fl_Button*>(b)->clear();
+			restoreFocus(23);
+			return;
+		}
 		if (!quick_change)
 			return;
 		const Fl_Menu_Item *m = quick_change->popup(Fl::event_x(), Fl::event_y());
@@ -9245,6 +9255,7 @@ void deepcw_create_bar(int xb, int wb, int xd, int wd, int Y, int H)
 		cntDeepNoise = new Fl_Counter2(Status2->x(), Status2->y(), DW, Status2->h(), "");
 		cntDeepNoise->type(1);
 		cntDeepNoise->arrowpx(AR);
+		cntDeepNoise->unit("x");
 		cntDeepNoise->minimum(0.5);
 		cntDeepNoise->maximum(4.0);
 		cntDeepNoise->step(0.1);
@@ -9259,6 +9270,7 @@ void deepcw_create_bar(int xb, int wb, int xd, int wd, int Y, int H)
 		cntDeepBW = new Fl_Counter2(Status2->x() + DW, Status2->y(), DW, Status2->h(), "");
 		cntDeepBW->type(1);
 		cntDeepBW->arrowpx(AR);
+		cntDeepBW->unit("Hz");
 		cntDeepBW->minimum(100);
 		cntDeepBW->maximum(700);
 		cntDeepBW->step(50);
@@ -9273,6 +9285,7 @@ void deepcw_create_bar(int xb, int wb, int xd, int wd, int Y, int H)
 		cntDeepDelay = new Fl_Counter2(Status2->x() + 2 * DW, Status2->y(), DW, Status2->h(), "");
 		cntDeepDelay->type(1);
 		cntDeepDelay->arrowpx(AR);
+		cntDeepDelay->unit("s");
 		cntDeepDelay->minimum(1);
 		cntDeepDelay->maximum(4);
 		cntDeepDelay->step(1);
@@ -9302,6 +9315,7 @@ static void deepcw_ui_set_mode(trx_mode id)
 	bool on = (id == MODE_CW) && progdefaults.CWdeepcw;
 	if (on == applied) { put_cw_status_refresh(); return; }
 	applied = on;
+	if (MODEstatus) MODEstatus->align((on ? FL_ALIGN_CENTER : FL_ALIGN_LEFT) | FL_ALIGN_INSIDE);
 	Fl_Widget *classic_only[] = {
 		btnSQL, btnPSQL,
 		btnCWuseSOMdecoding, btnCWrcvTrack, cntCWrange, cntCWbandwidth,

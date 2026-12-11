@@ -119,6 +119,7 @@ void My_Counter::draw() {
   fl_font(textfont(), textsize());
   fl_color(active_r() ? textcolor() : fl_inactive(textcolor()));
   char str[128]; format(str);
+  if (unit_[0]) { strncat(str, " ", sizeof(str) - strlen(str) - 1); strncat(str, unit_, sizeof(str) - strlen(str) - 1); }
   fl_draw(str, xx[0], y(), ww[0], h(), FL_ALIGN_CENTER);
   if (Fl::focus() == this) draw_focus(boxtype[0], xx[0], y(), ww[0], h());
   if (!(damage()&FL_DAMAGE_ALL)) return; // only need to redraw text
@@ -257,6 +258,7 @@ My_Counter::My_Counter(int X, int Y, int W, int H, const char* L)
   Fl_Valuator::step(1, 10);
   lstep_ = 1.0;
   arrow_px_ = 0;
+  unit_[0] = 0;
   mouseobj = 0;
   textfont_ = FL_HELVETICA;
   textsize_ = FL_NORMAL_SIZE;
