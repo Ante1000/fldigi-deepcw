@@ -1010,7 +1010,8 @@ int main (int argc, char *argv[])
 		argv_window_title.assign(PACKAGE_TARNAME);
 
 #ifdef __WOE32__
-	if (HomeDir.empty()) HomeDir.assign(BaseDir).append("fldigi.files/");
+	// DeepCW build: separate settings folder so it can live next to a stock fldigi (override with --config-dir)
+	if (HomeDir.empty()) HomeDir.assign(BaseDir).append("fldigi-deepcw.files/");
 	if (PskMailDir.empty()) PskMailDir = BaseDir;
 	if (DATA_dir.empty()) DATA_dir.assign(BaseDir).append("DATA.files/");
 	if (NBEMS_dir.empty()) NBEMS_dir.assign(BaseDir).append("NBEMS.files/");
