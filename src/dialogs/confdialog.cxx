@@ -2562,6 +2562,7 @@ Fl_Check_Button *btnCWdeepcw=(Fl_Check_Button *)0;
 static void cb_btnCWdeepcw(Fl_Check_Button* o, void*) {
   progdefaults.CWdeepcw = o->value();
 progdefaults.changed = true;
+  deepcw_ui_apply();
 }
 
 Fl_Check_Button *btnCWmfilt=(Fl_Check_Button *)0;

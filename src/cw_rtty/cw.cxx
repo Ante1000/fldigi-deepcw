@@ -246,6 +246,7 @@ void cw::tx_init()
 void cw::rx_init()
 {
 	if (dcw) dcw->reset();
+	deepcw_ui_update();
 	cw_receive_state = RS_IDLE;
 	smpl_ctr = 0;
 	cw_rr_current = 0;
@@ -545,9 +546,25 @@ static int max_dash = 3 * KWPM / 5;
 	sync_parameters();
 }
 
+static int cw_status_wpm = 0;
+
 void cw::update_Status()
 {
-	put_MODEstatus("CW %s Rx %d", usedefaultWPM ? "*" : " ", cw_receive_speed);
+	cw_status_wpm = cw_receive_speed;
+	if (progdefaults.CWdeepcw)
+		put_MODEstatus("DeepAI Rx %d", cw_receive_speed);
+	else
+		put_MODEstatus("CW %s Rx %d", usedefaultWPM ? "*" : " ", cw_receive_speed);
+}
+
+// used by the GUI after switching DeepCW on/off
+void put_cw_status_refresh()
+{
+	if (!active_modem || active_modem->get_mode() != MODE_CW) return;
+	if (progdefaults.CWdeepcw)
+		put_MODEstatus("DeepAI Rx %d", cw_status_wpm);
+	else
+		put_MODEstatus("CW   Rx %d", cw_status_wpm);
 }
 
 //=======================================================================
@@ -797,20 +814,27 @@ bool cw::deepcw_active()
 	if (!deepcw_locate(model, json, runtime)) {
 		LOG_ERROR("DeepCW: model.onnx / model.onnx.json not found in %sdeepcw, next to the program, or in the data directory",
 			HomeDir.c_str());
+		put_MODEstatus("DeepAI ERR");
 		return false;
 	}
 	if (!dcw) dcw = new deepcw::engine;
 	if (!dcw->load(model, json, runtime, err)) {
 		LOG_ERROR("DeepCW: %s", err.c_str());
+		put_MODEstatus("DeepAI ERR");
 		return false;
 	}
 	LOG_INFO("DeepCW decoder loaded: %s", model.c_str());
+	update_Status();
 	return true;
 }
 
 void cw::deepcw_feed(const double *buf, int len)
 {
-	dcw->process(buf, len, samplerate, frequency);
+	// band-limit around the cursor: 3x the user's CW filter bandwidth, 200..400 Hz
+	double bw = 3.0 * progdefaults.CWbandwidth;
+	if (bw < 200) bw = 200;
+	if (bw > 400) bw = 400;
+	dcw->process(buf, len, samplerate, frequency, bw);
 	std::string txt;
 	if (dcw->get_text(txt))
 		for (size_t n = 0; n < txt.length(); n++)

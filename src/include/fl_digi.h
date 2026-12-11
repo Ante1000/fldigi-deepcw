@@ -373,6 +373,9 @@ extern void put_freq(double frequency);
 extern void put_Bandwidth(int bandwidth);
 extern void callback_set_metric(double metric);
 extern void put_cwRcvWPM(double wpm);
+extern void deepcw_ui_apply();
+extern void deepcw_ui_update();
+extern void put_cw_status_refresh();
 
 extern void set_scope_mode(Digiscope::scope_mode md);
 extern void set_scope(double *data, int len, bool autoscale = true);

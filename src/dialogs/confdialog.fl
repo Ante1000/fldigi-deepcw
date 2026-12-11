@@ -3179,7 +3179,8 @@ progdefaults.changed = true;}
         Fl_Check_Button btnCWdeepcw {
           label {DeepCW AI decoder}
           callback {progdefaults.CWdeepcw = o->value();
-progdefaults.changed = true;}
+progdefaults.changed = true;
+deepcw_ui_apply();}
           tooltip {Neural network (DeepCW) CW decoder; needs deepcw/model.onnx and onnxruntime. Works best with the tone at 400-1200 Hz.} xywh {296 52 200 18} down_box DOWN_BOX
           code0 {o->value(progdefaults.CWdeepcw);}
         }

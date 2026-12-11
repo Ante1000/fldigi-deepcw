@@ -1,1 +1,1 @@
-5b7d8c0ae792f52e39b495ddc3fe2e438eee03350545738107015b52d6092420  dist/Fldigi-4.1.23-DeepCW-setup.exe
+2f38a3a4fb19736fadb9badf59fa6764f062c548fe0afa67ac19e5fe7f367b97  dist/Fldigi-4.1.23-DeepCW-setup.exe

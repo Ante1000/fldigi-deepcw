@@ -1417,8 +1417,11 @@ void set_dominoex_tab_widgets()
 //    cb_init_mode(w, arg);
 //}
 
+static void deepcw_ui_set_mode(trx_mode id);
+
 void set_mode_controls(trx_mode id)
 {
+	deepcw_ui_set_mode(id);
 	if (id == MODE_CW) {
 		cntCW_WPM->show();
 		btnCW_Default->show();
@@ -8445,6 +8448,36 @@ void callback_set_metric(double metric)
 			btnSQL->selection_color(progdefaults.Sql2Color);
 		btnSQL->redraw_label();
 	}
+}
+
+// Called whenever DeepCW is switched on/off or the CW modem starts: disables the controls that only
+// make sense for the classic decoder. Must run in the GUI thread (use deepcw_ui_update() elsewhere).
+static void deepcw_ui_set_mode(trx_mode id)
+{
+	static bool applied = false;
+	bool on = (id == MODE_CW) && progdefaults.CWdeepcw;
+	if (on == applied) { put_cw_status_refresh(); return; }
+	applied = on;
+	Fl_Widget *classic_only[] = {
+		btnSQL, btnPSQL,
+		btnCWuseSOMdecoding, btnCWrcvTrack, cntLower, cntUpper, cntCWrange,
+		btnCWmfilt, mnu_cwrx_attack, mnu_cwrx_decay, btn_cw_tracking_defaults };
+	for (int i = 0; i < (int)(sizeof(classic_only) / sizeof(classic_only[0])); i++) {
+		if (!classic_only[i]) continue;
+		if (on) classic_only[i]->deactivate();
+		else classic_only[i]->activate();
+	}
+	put_cw_status_refresh();
+}
+
+void deepcw_ui_apply()
+{
+	deepcw_ui_set_mode(active_modem ? active_modem->get_mode() : MODE_NULL);
+}
+
+void deepcw_ui_update()
+{
+	REQ(deepcw_ui_apply);
 }
 
 void put_cwRcvWPM(double wpm)

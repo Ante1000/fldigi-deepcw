@@ -20,8 +20,9 @@ public:
 	void unload();
 
 	// Feed audio. 'in_rate' is the sample rate of 'buf' (e.g. 8000);
-	// 'tone_hz' is the CW tone frequency: it is shifted into the model band if needed.
-	void process(const double *buf, int len, int in_rate, double tone_hz);
+	// 'tone_hz' is the CW tone frequency (waterfall cursor): it is moved to the centre of the model band.
+	// 'bw_hz' > 0 band-limits the audio around the tone (ignores neighbouring stations); 0 = no filter.
+	void process(const double *buf, int len, int in_rate, double tone_hz, double bw_hz = 0);
 
 	// Fetch decoded text produced so far (non-blocking). Returns false if none.
 	bool get_text(std::string &out);

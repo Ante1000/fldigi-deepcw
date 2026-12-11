@@ -48,7 +48,6 @@ const int    WORD_BOUNDARY_BLANK_HOPS = 134;
 const double MIN_VIEW_WEIGHT = 1e-3;
 const float  UNCOVERED_LOG_PROB = -30.0f;
 
-const double TARGET_TONE_HZ = 800.0;      // centre of the model band (400..1200 Hz)
 
 // ---------------------------------------------------------------- metadata
 struct metadata {
@@ -514,7 +513,11 @@ struct engine::impl {
 
 	// input conditioning (tone shift + resampler)
 	double in_phase;
-	std::vector<double> hist;		// raw input history (for resampler)
+	std::vector<double> hist, histq;	// mixed (I/Q) input history for the resampler
+	std::vector<double> zi, zq;		// resampled complex baseband history (for the band filter)
+	std::vector<double> taps;		// band filter (lowpass) taps @ model rate
+	double taps_bw;				// bandwidth the taps were designed for
+	long kout;				// output sample counter (phase of the 800 Hz re-modulation)
 	double out_pos;				// next output sample position (in hist index units)
 	long hist_base;				// absolute index of hist[0]
 	int cur_in_rate;
@@ -533,14 +536,14 @@ struct engine::impl {
 	unsigned generation;
 
 	impl() : env(0), session(0), meminfo(0), st(0), is_loaded(false), in_phase(0), out_pos(0), hist_base(0),
-		cur_in_rate(0), audio_base(0), total_samples(0), next_end(0), stop(false), final_req(false), idle(true),
+		cur_in_rate(0), taps_bw(-1), kout(0), audio_base(0), total_samples(0), next_end(0), stop(false), final_req(false), idle(true),
 		transcript_nonempty(false), generation(0) {}
 
 	void reset_locked()
 	{
 		audio.clear(); audio_base = 0; total_samples = 0;
 		next_end = (long)(MIN_PENDING_SECONDS * md.sample_rate);
-		hist.clear(); hist_base = 0; out_pos = 0; in_phase = 0;
+		hist.clear(); histq.clear(); zi.clear(); zq.clear(); kout = 0; hist_base = 0; out_pos = 0; in_phase = 0;
 		if (st) st->reset();
 		transcript_nonempty = false;
 		out_text.clear();
@@ -740,54 +743,100 @@ void engine::reset()
 	p->reset_locked();
 }
 
-void engine::process(const double *buf, int len, int in_rate, double tone_hz)
+void engine::process(const double *buf, int len, int in_rate, double tone_hz, double bw_hz)
 {
 	if (!p->is_loaded || len <= 0 || in_rate <= 0) return;
 	impl &d = *p;
 	const double out_rate = d.md.sample_rate;
 
-	// 1. shift tone to the middle of the model band if it is out of band
-	double shift = 0;
-	if (tone_hz < d.md.min_hz + 100 || tone_hz > d.md.max_hz - 100) shift = tone_hz - TARGET_TONE_HZ;
-	if (d.cur_in_rate != in_rate) { d.hist.clear(); d.hist_base = 0; d.out_pos = 0; d.cur_in_rate = in_rate; }
-	size_t first = d.hist.size();
-	d.hist.resize(first + len);
-	if (shift != 0) {
-		double inc = 2.0 * M_PI * shift / in_rate;
-		for (int i = 0; i < len; i++) {
-			d.hist[first + i] = buf[i] * 2.0 * cos(d.in_phase);   // gain 2: keep one mixing product at unity
-			d.in_phase += inc;
-			if (d.in_phase > 2 * M_PI) d.in_phase -= 2 * M_PI;
-		}
-	} else {
-		for (int i = 0; i < len; i++) d.hist[first + i] = buf[i];
+	if (d.cur_in_rate != in_rate) {
+		d.hist.clear(); d.histq.clear(); d.hist_base = 0; d.out_pos = 0; d.cur_in_rate = in_rate;
 	}
 
-	// 2. windowed-sinc resampler in_rate -> out_rate (cutoff 0.43*out_rate)
-	const double ratio = (double)in_rate / out_rate;			// input samples per output sample
-	const double fc = std::min(0.5, 0.43 * out_rate / in_rate);		// cycles / input sample
+	// 1. complex mix: move the tone (waterfall cursor) to DC. A complex mixer has no mirror image,
+	//    so a station on the other side of the cursor cannot fold into the pass band.
+	size_t first = d.hist.size();
+	d.hist.resize(first + len);
+	d.histq.resize(first + len);
+	const double inc = 2.0 * M_PI * tone_hz / in_rate;
+	for (int i = 0; i < len; i++) {
+		d.hist[first + i]  = buf[i] * cos(d.in_phase);
+		d.histq[first + i] = -buf[i] * sin(d.in_phase);
+		d.in_phase += inc;
+		if (d.in_phase > 2 * M_PI) d.in_phase -= 2 * M_PI;
+	}
+
+	// 2. windowed-sinc resampler in_rate -> out_rate on I and Q (cutoff 0.43*out_rate)
+	const double ratio = (double)in_rate / out_rate;
+	const double fc = std::min(0.5, 0.43 * out_rate / in_rate);
 	const int L = 24;
-	std::vector<float> produced;
 	for (;;) {
 		long c0 = (long)floor(d.out_pos);
 		if (c0 + L + 1 >= (long)d.hist.size()) break;
-		double acc = 0;
+		double ai = 0, aq = 0;
 		for (long k = c0 - L + 1; k <= c0 + L; k++) {
 			if (k < 0) continue;
 			double x = (double)k - d.out_pos;
 			double sinc = fabs(x) < 1e-9 ? 1.0 : sin(2 * M_PI * fc * x) / (2 * M_PI * fc * x);
-			double win = 0.5 + 0.5 * cos(M_PI * x / L);
-			acc += d.hist[k] * 2 * fc * sinc * win;
+			double w = 2 * fc * sinc * (0.5 + 0.5 * cos(M_PI * x / L));
+			ai += d.hist[k] * w;
+			aq += d.histq[k] * w;
 		}
-		produced.push_back((float)acc);
+		d.zi.push_back(ai);
+		d.zq.push_back(aq);
 		d.out_pos += ratio;
 	}
-	// trim consumed history
 	long trim = (long)floor(d.out_pos) - L - 2;
 	if (trim > 0) {
 		d.hist.erase(d.hist.begin(), d.hist.begin() + trim);
+		d.histq.erase(d.histq.begin(), d.histq.begin() + trim);
 		d.out_pos -= trim;
 		d.hist_base += trim;
+	}
+
+	// 3. band filter around the cursor (complex baseband lowpass, +-bw/2), then re-modulate to the
+	//    centre of the model band: real output y[k] = Re{ z[k] * exp(j*2*pi*800/3200*k) }
+	const double mid = 0.5 * (d.md.min_hz + d.md.max_hz);
+	const bool filt = bw_hz > 0 && bw_hz < out_rate * 0.9;
+	if (filt && fabs(d.taps_bw - bw_hz) > 0.5) {
+		double fcut = 0.5 * bw_hz / out_rate;			// cycles/sample
+		int N = (int)(3.5 * out_rate / std::max(40.0, 0.5 * bw_hz)) | 1;	// transition ~ bw/2 (Blackman)
+		N = std::min(std::max(N, 31), 801);
+		d.taps.assign(N, 0.0);
+		double sum = 0;
+		for (int i = 0; i < N; i++) {
+			double x = i - (N - 1) / 2.0;
+			double sinc = fabs(x) < 1e-9 ? 2 * fcut : sin(2 * M_PI * fcut * x) / (M_PI * x);
+			double w = 0.42 - 0.5 * cos(2 * M_PI * i / (N - 1)) + 0.08 * cos(4 * M_PI * i / (N - 1));
+			d.taps[i] = sinc * w;
+			sum += d.taps[i];
+		}
+		for (int i = 0; i < N; i++) d.taps[i] /= sum;
+		d.taps_bw = bw_hz;
+	}
+	const int NT = filt ? (int)d.taps.size() : 1;
+	std::vector<float> produced;
+	static const double TWO_PI = 2.0 * M_PI;
+	// zi/zq hold [older history (up to NT-1 samples) | new samples]; kout counts samples already output
+	size_t older = (size_t)std::min<long>(d.kout, NT - 1);
+	for (size_t n = older; n < d.zi.size(); n++, d.kout++) {
+		double yi, yq;
+		if (filt) {
+			yi = yq = 0;
+			for (int t = 0; t < NT; t++) {
+				long idx = (long)n - t;
+				if (idx < 0) break;
+				yi += d.taps[t] * d.zi[idx];
+				yq += d.taps[t] * d.zq[idx];
+			}
+		} else { yi = d.zi[n]; yq = d.zq[n]; }
+		double ph = TWO_PI * mid / out_rate * (double)(d.kout % (long)(out_rate * 4));	// keep the phase small
+		produced.push_back((float)(2.0 * (yi * cos(ph) - yq * sin(ph))));
+	}
+	if ((long)d.zi.size() > NT - 1) {
+		size_t drop = d.zi.size() - (size_t)(NT - 1);
+		d.zi.erase(d.zi.begin(), d.zi.begin() + drop);
+		d.zq.erase(d.zq.begin(), d.zq.begin() + drop);
 	}
 	if (produced.empty()) return;
 

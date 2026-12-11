@@ -14,6 +14,7 @@ int main(int argc, char **argv)
 {
 	if (argc < 5) { fprintf(stderr, "usage: %s model json ortlib wav [tone_hz]\n", argv[0]); return 2; }
 	double tone = argc > 5 ? atof(argv[5]) : 800;
+	double bw = argc > 6 ? atof(argv[6]) : 0;
 	std::ifstream f(argv[4], std::ios::binary);
 	std::vector<char> d((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
 	if (d.size() < 44 || memcmp(&d[0], "RIFF", 4)) { fprintf(stderr, "not a wav\n"); return 2; }
@@ -33,7 +34,7 @@ int main(int argc, char **argv)
 	std::string t;
 	for (size_t i = 0; i < x.size(); i += 512) {
 		int n = (int)std::min<size_t>(512, x.size() - i);
-		e.process(&x[i], n, rate, tone);
+		e.process(&x[i], n, rate, tone, bw);
 		if (getenv("REALTIME")) usleep((useconds_t)(1e6 * n / rate));
 		if (e.get_text(t)) { fputs(t.c_str(), stdout); fflush(stdout); }
 	}
