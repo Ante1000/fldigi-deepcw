@@ -9228,19 +9228,6 @@ void deepcw_create_bar(int xb, int wb, int xd, int wd, int Y, int H)
 	const int DW = 56;	// width of the DeepAI counters (same as the transmit WPM counter)
 	const int AR = 14;	// arrow width, same for all counters of the bar
 
-	// decode delay: in the place of the AFC button
-	cntDeepDelay = new Fl_Counter2(xb, Y, wb, H, "");
-	cntDeepDelay->type(1);
-	cntDeepDelay->arrowpx(AR);
-	cntDeepDelay->minimum(1);
-	cntDeepDelay->maximum(4);
-	cntDeepDelay->step(1);
-	cntDeepDelay->lstep(1);
-	cntDeepDelay->value(progdefaults.CWdeepdelay);
-	cntDeepDelay->callback(cb_cntDeepDelay);
-	cntDeepDelay->tooltip(_("DeepAI: decode delay in seconds.\nLonger = better accuracy (word spacing), text appears later"));
-	cntDeepDelay->hide();
-
 	// noise level and band width: replace the Status2 box (they live in status_group_A)
 	cntDeepBW = 0;
 	cntDeepNoise = 0;
@@ -9272,13 +9259,30 @@ void deepcw_create_bar(int xb, int wb, int xd, int wd, int Y, int H)
 		cntDeepBW->hide();
 		status_group->remove(cntDeepBW);
 		status_group_A->add(cntDeepBW);
+
+		cntDeepDelay = new Fl_Counter2(Status2->x() + 2 * DW, Status2->y(), DW, Status2->h(), "");
+		cntDeepDelay->type(1);
+		cntDeepDelay->arrowpx(AR);
+		cntDeepDelay->minimum(1);
+		cntDeepDelay->maximum(4);
+		cntDeepDelay->step(1);
+		cntDeepDelay->lstep(1);
+		cntDeepDelay->value(progdefaults.CWdeepdelay);
+		cntDeepDelay->callback(cb_cntDeepDelay);
+		cntDeepDelay->tooltip(_("DeepAI: decode delay in seconds.\nLonger = better accuracy (word spacing), text appears later"));
+		cntDeepDelay->hide();
+		status_group->remove(cntDeepDelay);
+		status_group_A->add(cntDeepDelay);
 	}
 }
 
 static void deepcw_layout()
 {
-	if (!cntDeepDelay) return;
-	cntDeepDelay->resize(btnAFC->x(), btnAFC->y(), btnAFC->w(), btnAFC->h());
+	if (!cntDeepDelay || !cntDeepNoise || !cntDeepBW || !Status2) return;
+	const int DW = 56;
+	cntDeepNoise->resize(Status2->x(), Status2->y(), DW, Status2->h());
+	cntDeepBW->resize(Status2->x() + DW, Status2->y(), DW, Status2->h());
+	cntDeepDelay->resize(Status2->x() + 2 * DW, Status2->y(), DW, Status2->h());
 }
 
 static void deepcw_ui_set_mode(trx_mode id)

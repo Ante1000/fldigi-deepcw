@@ -101,12 +101,12 @@ void create_status_group ( int X, int Y, int W, int Hstatus)
 { // status group A
 		status_group_A = new Fl_Group(
 			rightof(Status1), Y,
-			W - rightof(Status1) - bwTxLevel - bwAfcOnOff - bwSqlOnOff - cbwidth - Wwarn, Hstatus, "");
+			W - rightof(Status1) - 56 - bwAfcOnOff - bwSqlOnOff - cbwidth - Wwarn, Hstatus, "");
 
 			status_group_A->box(FL_FLAT_BOX);
 			Status2 = new Fl_Box(
 				status_group_A->x(), Y,
-				112, Hstatus, "STATUS2");
+				168, Hstatus, "STATUS2");
 			Status2->box(FL_DOWN_BOX);
 			Status2->color(FL_BACKGROUND2_COLOR);
 			Status2->align(FL_ALIGN_LEFT|FL_ALIGN_INSIDE);
@@ -295,7 +295,7 @@ void create_status_group ( int X, int Y, int W, int Hstatus)
 
 		cntTxLevel = new Fl_Counter2(
 			rightof(cws_group), Y,
-			bwTxLevel, Hstatus, "");
+			56, Hstatus, "");
 		cntTxLevel->minimum(-30);
 		cntTxLevel->maximum(0);
 		cntTxLevel->value(0);
@@ -367,6 +367,8 @@ void create_status_group ( int X, int Y, int W, int Hstatus)
 
 		corner_box->box(FL_FLAT_BOX);
 
+	// keep fixed-width counters (WPM, Noise, BW, Delay, Tx level) at their width when the window is resized
+	status_group->resizable(status_group_A);
 	status_group->end();
 
 	if (SHOW_SIZES) show_sizes();

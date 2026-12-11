@@ -443,6 +443,10 @@ void view_cw::auto_tick()
 		if (c.mute > 0) c.mute--;
 		if (c.is_open) {
 			if (c.garbage()) {
+				// A station far above the threshold that decodes badly is a decoder problem (speed tracking,
+				// ringing), not noise leaking through the squelch: raising the squelch cannot fix that and
+				// would only push the correction up because of a real signal. Leave such a channel alone.
+				if (c.metric > eff + 8.0) { c.ev_clear(); continue; }
 				// a clearly stronger channel within +-2 channels: this is spill-over of that station
 				// (keying sidebands / filter skirts), not noise -> keep this channel closed for a while,
 				// but do not raise the squelch correction because of it
