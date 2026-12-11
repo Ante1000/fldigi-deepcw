@@ -9271,7 +9271,7 @@ void deepcw_create_bar(int xb, int wb, int xd, int wd, int Y, int H)
 		cntDeepBW->type(1);
 		cntDeepBW->arrowpx(AR);
 		cntDeepBW->unit("Hz");
-		cntDeepBW->minimum(100);
+		cntDeepBW->minimum(50);
 		cntDeepBW->maximum(700);
 		cntDeepBW->step(50);
 		cntDeepBW->lstep(50);

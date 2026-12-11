@@ -89,7 +89,7 @@ void create_status_group ( int X, int Y, int W, int Hstatus)
 {
 	status_group = new Fl_Group(0, Y, W, Hstatus);
 { // MODE / Status1 / CW_WPM
-		MODEstatus = new Fl_Button(0, Y, 100 - cbwidth, Hstatus, "");//Wmode, Hstatus, "");
+		MODEstatus = new Fl_Button(0, Y, 90 - cbwidth, Hstatus, "");//Wmode, Hstatus, "");
 		MODEstatus->box(FL_DOWN_BOX);
 		MODEstatus->color(FL_BACKGROUND2_COLOR);
 		MODEstatus->align(FL_ALIGN_LEFT|FL_ALIGN_INSIDE);

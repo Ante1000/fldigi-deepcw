@@ -980,7 +980,7 @@ void cw::deepcw_feed(const double *buf, int len)
 {
 	// band-limit around the cursor (user setting, bottom bar "BW")
 	double bw = progdefaults.CWdeepbw;
-	if (bw < 100) bw = 100;
+	if (bw < 50) bw = 50;
 	if (bw > 700) bw = 700;
 	dcw->set_delay(progdefaults.CWdeepdelay);
 	dcw->set_noise_scale(progdefaults.CWdeepnoise);

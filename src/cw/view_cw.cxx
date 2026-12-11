@@ -428,7 +428,7 @@ void view_cw::clear()
 
 // Automatic squelch correction, called once per second of audio. The manual squelch setting is the base;
 // "Auto" only adds a small, slowly changing correction to it:
-// - raised (+1 dB per detection, at most +15 dB) ONLY when an open channel decodes clear nonsense
+// - raised (+1 dB per detection, at most +15 dB) ONLY when at least two open channels decode clear nonsense
 //   (mostly E/T or invalid patterns) and it is not the spill-over of a stronger neighbour station;
 //   ordinary signals, strong or weak, never raise it
 // - lowered (1 dB every 15 s, never below 3 dB above the noise floor, counting the manual setting) whenever
@@ -459,7 +459,9 @@ void view_cw::auto_tick()
 		}
 	}
 	double eff = manual + vcw_off;
-	bool garbage_seen = false, tones_closed = false;
+	bool tones_closed = false;
+	int gcount = 0;
+	int gidx[64];
 	long total = 0;
 	for (int n = 0; n < nchannels; n++) {
 		CW_CHANNEL &c = channel[n];
@@ -477,14 +479,17 @@ void view_cw::auto_tick()
 				bool spill = false;
 				for (int k = std::max(0, n - 2); k <= std::min(nchannels - 1, n + 2); k++)
 					if (k != n && channel[k].is_open && channel[k].metric > c.metric + 3.0) spill = true;
-				if (spill) c.mute = 30;
-				else garbage_seen = true;
-				c.reset();
+				if (spill) { c.mute = 30; c.reset(); }
+				else if (gcount < 64) gidx[gcount++] = n;	// decided below
 			}
 		} else if (c.metric > 8.0 && c.metric < eff) {
 			tones_closed = true;
 		}
 	}
+	// Nonsense on a single channel is usually a piece of a real call sign / weak signal, not leaking noise.
+	// Raise the squelch only when AT LEAST TWO channels produce nonsense at the same time.
+	bool garbage_seen = (gcount >= 2);
+	if (garbage_seen) for (int i = 0; i < gcount; i++) channel[gidx[i]].reset();
 	long delta = total - last_total;
 	last_total = total;
 	if (garbage_seen) {
