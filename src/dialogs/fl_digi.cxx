@@ -3682,7 +3682,7 @@ static void af_rst_out(const char *v)
 }
 
 // Applies what the auto-fill found (mask: 1 call, 2 name, 4 QTH, 8 outgoing RST). Empty value = reset to default.
-void autofill_ui_apply(int mask, std::string *call, std::string *name, std::string *qth, std::string *rst)
+void autofill_ui_apply(int mask, std::string *call, std::string *name, std::string *qth, std::string *rst, std::string *loc)
 {
 	if (!bWF_only) {
 		if ((mask & 1) && inpCall) {
@@ -3697,10 +3697,15 @@ void autofill_ui_apply(int mask, std::string *call, std::string *name, std::stri
 			inpQth->value(qth->c_str());
 			inpQth->do_callback();
 		}
+		if ((mask & 16) && inpLoc) {
+			inpLoc->value(loc->c_str());
+			if (loc->empty()) { if (inpAZ) inpAZ->value(""); }
+			else inpLoc->do_callback();	// the callback also calculates the azimuth (Az)
+		}
 		if (mask & 8)
 			af_rst_out(rst->empty() ? (progdefaults.RSTdefault ? "599" : "") : rst->c_str());
 	}
-	delete call; delete name; delete qth; delete rst;
+	delete call; delete name; delete qth; delete rst; delete loc;
 }
 
 void cb_btnAutoFill(Fl_Widget *w, void *)

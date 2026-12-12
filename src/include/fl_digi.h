@@ -396,7 +396,7 @@ extern bool region_state_ok();
 extern void put_Sn(const char *txt);
 extern Fl_Box *SnBox;
 extern void status_group_A_left(int w);
-extern void autofill_ui_apply(int mask, std::string *call, std::string *name, std::string *qth, std::string *rst);
+extern void autofill_ui_apply(int mask, std::string *call, std::string *name, std::string *qth, std::string *rst, std::string *loc);
 extern Fl_Check_Button *btnAutoFill;
 extern void cb_btnAutoFill(Fl_Widget *w, void *d);
 extern Fl_Check_Button *btnMVAutoSql;

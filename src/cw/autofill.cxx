@@ -30,7 +30,7 @@ static double ref_f = 0;		// cursor + VFO of that signal
 static long long hold_until = 0;	// QSY button: ignore frequency changes until then ...
 static bool rebase = false;		// ... and take the new frequency as reference afterwards
 static std::string buf;			// received text (upper case)
-static std::string w_call, w_name, w_qth, w_rst;	// what has been written to the fields
+static std::string w_call, w_name, w_qth, w_rst, w_loc;	// what has been written to the fields
 static bool snr_reset_flag = false;
 
 static long long now_ms()
@@ -92,6 +92,16 @@ static bool is_call(const std::string &w)
 	return std::regex_match(w, re);
 }
 
+// Maidenhead locator: AA00 or AA00aa (field letters A-R, subsquare letters A-X)
+static bool is_loc(const std::string &w)
+{
+	if (w.size() != 4 && w.size() != 6) return false;
+	if (w[0] < 'A' || w[0] > 'R' || w[1] < 'A' || w[1] > 'R') return false;
+	if (!isdigit((unsigned char)w[2]) || !isdigit((unsigned char)w[3])) return false;
+	if (w.size() == 6 && (w[4] < 'A' || w[4] > 'X' || w[5] < 'A' || w[5] > 'X')) return false;
+	return true;
+}
+
 static bool is_word(const std::string &w, size_t lo, size_t hi)
 {
 	if (w.size() < lo || w.size() > hi) return false;
@@ -119,13 +129,13 @@ static std::vector<std::string> split(const std::string &s)
 	return v;
 }
 
-struct upd { int mask; std::string call, name, qth, rst; };
+struct upd { int mask; std::string call, name, qth, rst, loc; };
 
 // ui glue lives in fl_digi.cxx
 static void post(const upd &u)
 {
 	REQ(&autofill_ui_apply, u.mask, new std::string(u.call), new std::string(u.name),
-		new std::string(u.qth), new std::string(u.rst));
+		new std::string(u.qth), new std::string(u.rst), new std::string(u.loc));
 }
 
 // called with 'mx' held, right after a word has been completed
@@ -133,7 +143,7 @@ static void parse()
 {
 	std::vector<std::string> w = split(buf);
 	const bool tail_open = !buf.empty() && buf[buf.size() - 1] != ' ';	// the last word is still being received
-	std::string call, name, qth;
+	std::string call, name, qth, loc;
 	std::string mycall;
 	for (size_t i = 0; i < progdefaults.myCall.size(); i++)
 		mycall += (char)toupper((unsigned char)progdefaults.myCall[i]);
@@ -155,6 +165,11 @@ static void parse()
 			size_t j = i + 1;
 			while (j < wc.size() && (wc[j] == "IS" || wc[j] == "=")) j++;
 			if (j < wc.size() && is_word(wc[j], 2, 12)) name = wc[j];
+		}
+		if (wc[i] == "LOC" || wc[i] == "QRA" || wc[i] == "GRID" || wc[i] == "LOCATOR" || wc[i] == "LOC:" || wc[i] == "GL") {
+			size_t j = i + 1;
+			while (j < wc.size() && (wc[j] == "IS" || wc[j] == "=" || wc[j] == "HR")) j++;
+			if (j < wc.size() && is_loc(wc[j])) loc = wc[j];
 		}
 		if (wc[i] == "QTH") {
 			size_t j = i + 1;
@@ -194,6 +209,7 @@ static void parse()
 	if (!call.empty() && call != w_call) { u.mask |= 1; u.call = w_call = call; }
 	if (!name.empty() && name != w_name) { u.mask |= 2; u.name = w_name = name; }
 	if (!qth.empty() && qth != w_qth) { u.mask |= 4; u.qth = w_qth = qth; }
+	if (!loc.empty() && loc != w_loc) { u.mask |= 16; u.loc = w_loc = loc; }
 	if (u.mask) post(u);
 }
 
@@ -208,7 +224,8 @@ static void clear_written_locked()
 	if (!w_name.empty()) u.mask |= 2;
 	if (!w_qth.empty()) u.mask |= 4;
 	if (!w_rst.empty()) u.mask |= 8;
-	w_call.clear(); w_name.clear(); w_qth.clear(); w_rst.clear();
+	if (!w_loc.empty()) u.mask |= 16;
+	w_call.clear(); w_name.clear(); w_qth.clear(); w_rst.clear(); w_loc.clear();
 	u.mask |= 2;	// the operator field always goes back to "OM"
 	post(u);
 }
@@ -281,7 +298,7 @@ void qsy_event()
 void reset_state()
 {
 	std::lock_guard<std::mutex> g(mx);
-	w_call.clear(); w_name.clear(); w_qth.clear(); w_rst.clear();
+	w_call.clear(); w_name.clear(); w_qth.clear(); w_rst.clear(); w_loc.clear();
 	have_ref = false;
 	buf.clear();
 	snr_reset_flag = true;

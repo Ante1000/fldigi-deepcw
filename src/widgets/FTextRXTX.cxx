@@ -791,6 +791,21 @@ void parseSQSO(std::string str)
 // 3 - ctrl-left click on first word
 // 4 - shift-ctrl-left click on first word
 
+// whole word is a Maidenhead locator (AA00 / AA00aa)
+static bool locator_word(const char *s)
+{
+	size_t n = strlen(s);
+	if (n != 4 && n != 6) return false;
+	if (toupper((unsigned char)s[0]) > 'R' || toupper((unsigned char)s[0]) < 'A') return false;
+	if (toupper((unsigned char)s[1]) > 'R' || toupper((unsigned char)s[1]) < 'A') return false;
+	if (!isdigit((unsigned char)s[2]) || !isdigit((unsigned char)s[3])) return false;
+	if (n == 6) {
+		for (int i = 4; i < 6; i++)
+			if (toupper((unsigned char)s[i]) < 'A' || toupper((unsigned char)s[i]) > 'X') return false;
+	}
+	return true;
+}
+
 // the operator field holds "OM" by default: that counts as empty here
 static bool name_blank()
 {
@@ -1276,11 +1291,8 @@ int FTextRX::handle_qso_data(int start, int end)
 			restoreFocus();
 			return 1;
 		}
-		if (loc.match(s) && inpCall->value()[0]) {
-			inpLoc->value(p);
-			log_callback(inpLoc);
-			restoreFocus();
-			DupCheck();
+		if (locator_word(s)) {
+			// the locator is not inserted by a click (auto-fill does it); it must not end up in the call field either
 			return 1;
 		} else if (call.match(s)) { // point p to substring
 			const regmatch_t& offsets = call.suboff()[1];
