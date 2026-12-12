@@ -234,7 +234,7 @@ void tick()
 	if (t < hold_until) return;
 	double f = cur_f();
 	if (rebase) { rebase = false; ref_f = f; return; }
-	if (fabs(f - ref_f) > 15.0) {
+	if (fabs(f - ref_f) > HZ) {
 		// the cursor was moved or the VFO was tuned: another station
 		clear_written_locked();
 		have_ref = false;

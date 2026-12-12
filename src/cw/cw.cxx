@@ -1009,7 +1009,7 @@ void cw::deepcw_feed(const double *buf, int len)
 			narrow = true;
 			dcw2->set_delay(progdefaults.CWdeepdelay);
 			dcw2->set_noise_scale(progdefaults.CWdeepnoise);
-			dcw2->process(buf, len, samplerate, frequency, 30);
+			dcw2->process(buf, len, samplerate, frequency, autofill::FILTER_BW);
 			std::string t2;
 			if (dcw2->get_text(t2))
 				for (size_t n = 0; n < t2.length(); n++) autofill::rx_char(t2[n]);
