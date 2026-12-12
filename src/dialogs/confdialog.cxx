@@ -12231,8 +12231,8 @@ Fl_Double_Window* ConfigureDialog() {
           cntCWsmeterCal->callback((Fl_Callback*)cb_cntCWsmeterCal);
           if (!progdefaults.CWdeepcw) o->deactivate();
         } // Fl_Counter2* cntCWsmeterCal
-        { Fl_Counter2* o = cntCWdeephist = new Fl_Counter2(330, 76, 80, 22, _("DeepCW history / audio buffer (s)"));
-          cntCWdeephist->tooltip(_("DeepAI: seconds of audio kept to decode backwards after the cursor is moved onto a signal (10..180)"));
+        { Fl_Counter2* o = cntCWdeephist = new Fl_Counter2(372, 127, 62, 22, _("hist (s)"));
+          cntCWdeephist->tooltip(_("DeepAI: history / audio buffer, seconds of audio kept to decode backwards after the cursor is moved onto a signal (10..180)"));
           cntCWdeephist->type(1);
           cntCWdeephist->minimum(10);
           cntCWdeephist->maximum(180);
