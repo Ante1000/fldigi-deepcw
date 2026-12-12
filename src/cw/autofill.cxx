@@ -295,6 +295,24 @@ void qsy_event()
 	rebase = true;
 }
 
+void new_station()
+{
+	std::lock_guard<std::mutex> g(mx);
+	if (!en) return;
+	clear_written_locked();
+	buf.clear();
+	have_ref = true;
+	ref_f = cur_f();
+	rebase = false;
+	snr_reset_flag = false;
+}
+
+bool qsy_recent()
+{
+	std::lock_guard<std::mutex> g(mx);
+	return now_ms() < hold_until;
+}
+
 void reset_state()
 {
 	std::lock_guard<std::mutex> g(mx);

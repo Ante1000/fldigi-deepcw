@@ -24,6 +24,8 @@ void rx_char(int c);			// every received character (modem thread)
 void snr_update(double snr500_db);	// about once per second while an S/N value is available
 void tick();				// once per second: cursor / VFO monitoring
 void qsy_event();			// the QSY button was used: the received station did not change
+void new_station();			// the cursor moved to another station: forget and clear what was filled, re-baseline now
+bool qsy_recent();			// the QSY button was used a moment ago
 void reset_state();			// new QSO (Clear / Save): forget what was written, keep the fields
 bool take_snr_reset();			// true once after a frequency change: the S/N history should be dropped
 

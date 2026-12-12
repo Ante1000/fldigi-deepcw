@@ -703,6 +703,27 @@ void create_fl_digi_main_primary() {
 				qso_opBW->when(FL_WHEN_RELEASE);
 				qso_opBW->readonly(true);
 				qso_opBW->end();
+				qso_opBW->hide();		// rig filter bandwidth: replaced by the band selector
+
+				qso_opBAND = new Fl_ListBox(
+							qso_opMODE->x() + mode_cbo_w + pad,
+							smeter->y(),
+							bw_cbo_w, Hentry);
+				qso_opBAND->box(FL_DOWN_BOX);
+				qso_opBAND->color(FL_BACKGROUND2_COLOR);
+				qso_opBAND->selection_color(FL_BACKGROUND_COLOR);
+				qso_opBAND->labeltype(FL_NORMAL_LABEL);
+				qso_opBAND->labelfont(0);
+				qso_opBAND->labelsize(FL_NORMAL_SIZE);
+				qso_opBAND->labelcolor(FL_FOREGROUND_COLOR);
+				qso_opBAND->callback((Fl_Callback*)cb_qso_opBAND);
+				qso_opBAND->align(FL_ALIGN_TOP);
+				qso_opBAND->when(FL_WHEN_RELEASE);
+				qso_opBAND->readonly(true);
+				qso_opBAND->tooltip(_("Band (sets the CW segment)"));
+				qso_opBAND->add("160m|80m|60m|40m|30m|20m|17m|15m|12m|10m|6m|4m");
+				qso_opBAND->end();
+				Fl::add_timeout(1.0, band_box_sync);
 
 				qso_opGROUP = new Fl_Group(
 								qso_opMODE->x() + mode_cbo_w + pad,
@@ -3817,6 +3838,7 @@ void noop_controls() // create and then hide all controls not being used
 	qsoFreqDisp = new cFreqControl(0,0,80,20,""); qsoFreqDisp->hide();
 	qso_opMODE = new Fl_ListBox(defwidget); qso_opMODE->hide();
 	qso_opBW = new Fl_ListBox(defwidget); qso_opBW->hide();
+	qso_opBAND = new Fl_ListBox(defwidget); qso_opBAND->hide();
 	qso_opPICK = new Fl_Button(defwidget); qso_opPICK->hide();
 	qso_opGROUP = new Fl_Group(defwidget); qso_opGROUP->hide();
 

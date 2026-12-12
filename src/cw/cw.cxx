@@ -81,6 +81,9 @@
 #define FIR_DECIMATE    10 //16
 
 #include "deepcw.h"
+#include <chrono>
+#include <algorithm>
+#include <cmath>
 #include <sys/stat.h>
 #include <vector>
 #ifdef __WOE32__
@@ -261,6 +264,7 @@ void cw::tx_init()
 void cw::rx_init()
 {
 	if (dcw) dcw->reset();
+	bf_n = 0; bf_ref = -1; bf_marker = false;
 	deepcw_ui_update();
 	cw_receive_state = RS_IDLE;
 	smpl_ctr = 0;
@@ -322,6 +326,7 @@ cw::cw() : modem()
 {
 	dcw = 0;
 	dcw_tried = false;
+	bf_w = bf_n = 0; bf_ref = bf_prev = -1; bf_t = 0; bf_rf = 0; bf_marker = false;
 	cap |= CAP_BW;
 
 	mode = MODE_CW;
@@ -981,6 +986,33 @@ void cw::deepcw_diag(const double *buf, int len)
 	}
 }
 
+static long long bf_now_ms()
+{
+	return std::chrono::duration_cast<std::chrono::milliseconds>(
+		std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+// Decodes the last 30 s of the audio again with the (new) tone of the cursor.
+void cw::deepcw_backfill(double f, double bw)
+{
+	size_t cap = bf_ring.size();
+	size_t n = bf_n;
+	if (!cap || n < (size_t)(3 * samplerate)) return;
+	size_t start = (bf_w + cap - n) % cap;
+	dcw->reset();
+	dcw->snr_reset();
+	autofill::new_station();
+	bf_marker = true;
+	std::vector<double> tmp(1024);
+	for (size_t done = 0; done < n; ) {
+		size_t m = std::min((size_t)1024, n - done);
+		for (size_t i = 0; i < m; i++) tmp[i] = bf_ring[(start + done + i) % cap];
+		dcw->process(&tmp[0], (int)m, samplerate, f, bw);
+		done += m;
+	}
+	LOG_INFO("DeepCW: decoding the last %.0f s again at %.0f Hz", (double)n / samplerate, f);
+}
+
 void cw::deepcw_feed(const double *buf, int len)
 {
 	// band-limit around the cursor (user setting, bottom bar "BW")
@@ -989,14 +1021,49 @@ void cw::deepcw_feed(const double *buf, int len)
 	if (bw > 700) bw = 700;
 	dcw->set_delay(progdefaults.CWdeepdelay);
 	dcw->set_noise_scale(progdefaults.CWdeepnoise);
-	dcw->process(buf, len, samplerate, frequency, bw);
+
+	// history ring (30 s of the raw audio) and detection of "the cursor jumped to another signal"
+	size_t cap = (size_t)(30.0 * samplerate);
+	if (bf_ring.size() != cap) { bf_ring.assign(cap, 0.0f); bf_w = 0; bf_n = 0; }
+	double f = frequency;
+	long rf = wf ? (long)wf->rfcarrier() : 0;
+	long long t = bf_now_ms();
+	bool replay = false;
+	if (bf_ref < 0) { bf_ref = bf_prev = f; bf_rf = rf; bf_t = t; }
+	if (rf != bf_rf) {
+		// the radio was tuned: the old audio comes from another frequency
+		bf_rf = rf; bf_n = 0; bf_ref = bf_prev = f; bf_t = t;
+	} else {
+		if (fabs(f - bf_prev) > 0.5) { bf_prev = f; bf_t = t; }
+		if (fabs(f - bf_ref) > 8.0 && t - bf_t >= 500) {
+			bf_ref = f;
+			if (autofill::qsy_recent()) bf_n = 0;	// QSY button: the same station, other tone
+			else replay = true;
+		}
+	}
+	for (int i = 0; i < len; i++) {
+		bf_ring[bf_w] = (float)buf[i];
+		if (++bf_w == cap) bf_w = 0;
+	}
+	bf_n = std::min(cap, bf_n + (size_t)len);
+
+	if (replay)
+		deepcw_backfill(f, bw);		// the ring already holds the current buffer
+	else
+		dcw->process(buf, len, samplerate, frequency, bw);
 	deepcw_diag(buf, len);
 	std::string txt;
-	if (dcw->get_text(txt))
+	if (dcw->get_text(txt)) {
+		if (bf_marker) {
+			static const char mk[] = "\n[history] ";
+			for (const char *p = mk; *p; p++) put_rx_char(*p, FTextBase::CTRL);
+			bf_marker = false;
+		}
 		for (size_t n = 0; n < txt.length(); n++) {
 			put_rx_char(txt[n], FTextBase::RECV);
 			autofill::rx_char(txt[n]);
 		}
+	}
 }
 
 int cw::rx_process(const double *buf, int len)

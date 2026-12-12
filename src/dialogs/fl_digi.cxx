@@ -394,6 +394,7 @@ Fl_Group			*qso_combos = (Fl_Group *)0;
 Fl_ListBox			*qso_opMODE = (Fl_ListBox *)0;
 Fl_Group			*qso_opGROUP = (Fl_Group *)0;
 Fl_ListBox			*qso_opBW = (Fl_ListBox *)0;
+Fl_ListBox			*qso_opBAND = (Fl_ListBox *)0;
 Fl_Button			*qso_btnBW1 = (Fl_Button *)0;
 Fl_ListBox			*qso_opBW1 = (Fl_ListBox *)0;
 Fl_Button			*qso_btnBW2 = (Fl_Button *)0;

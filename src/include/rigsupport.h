@@ -47,6 +47,8 @@ extern void build_frequencies2_list();
 extern void qso_movFreq(Fl_Widget* w, void*);
 extern int	cb_qso_opMODE();
 extern int  cb_qso_opBW();
+extern int  cb_qso_opBAND();
+extern void band_box_sync(void *);
 extern int  cb_qso_btnBW1();
 extern int  cb_qso_opBW1();
 extern int  cb_qso_btnBW2();

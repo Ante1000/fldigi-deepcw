@@ -197,6 +197,7 @@ extern Fl_Group			*qso_combos;
 extern Fl_ListBox		*qso_opMODE;
 extern Fl_Group			*qso_opGROUP;
 extern Fl_ListBox		*qso_opBW;
+extern Fl_ListBox		*qso_opBAND;
 extern Fl_Button		*qso_btnBW1;
 extern Fl_ListBox		*qso_opBW1;
 extern Fl_Button		*qso_btnBW2;
