@@ -9368,6 +9368,17 @@ static void deepcw_ui_set_mode(trx_mode id)
 	if (on == applied) { put_cw_status_refresh(); return; }
 	applied = on;
 	if (MODEstatus) MODEstatus->align((on ? FL_ALIGN_CENTER : FL_ALIGN_LEFT) | FL_ALIGN_INSIDE);
+	// AFC / SQL are hidden in DeepAI mode: give their space to the signal bar (the right-hand group moves right)
+	if (btnAFC && btnSQL && status_group_A && cws_group && btnAutoFill && cntTxLevel && WARNstatus && WARNstatus->parent() && WARNstatus->parent()->parent()) {
+		int d = (btnAFC->w() + btnSQL->w()) * (on ? 1 : -1);
+		status_group_A->resize(status_group_A->x(), status_group_A->y(), status_group_A->w() + d, status_group_A->h());
+		cws_group->resize(cws_group->x(), cws_group->y(), cws_group->w() + d, cws_group->h());
+		btnAutoFill->position(btnAutoFill->x() + d, btnAutoFill->y());
+		cntTxLevel->position(cntTxLevel->x() + d, cntTxLevel->y());
+		Fl_Widget *wg = WARNstatus->parent()->parent();
+		wg->position(wg->x() + d, wg->y());
+	}
+	status_group_A_left(on ? 3 * bwCounter : 112);
 	// "Show embedded controls" has no effect while DeepAI is on (our bar stays visible)
 	if (btn_show_embedded_CW_controls) {
 		if (on) btn_show_embedded_CW_controls->deactivate();

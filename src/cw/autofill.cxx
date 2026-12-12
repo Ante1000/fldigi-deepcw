@@ -50,6 +50,7 @@ static double cur_f()
 int s_units(double snr, int &plus)
 {
 	plus = 0;
+	snr += 7.5;		// calibration: +2 S units
 	if (snr < 0) return 1;
 	if (snr < 30.0) {
 		int n = 1 + (int)(snr / 3.75);
@@ -131,24 +132,33 @@ static void post(const upd &u)
 static void parse()
 {
 	std::vector<std::string> w = split(buf);
+	const bool tail_open = !buf.empty() && buf[buf.size() - 1] != ' ';	// the last word is still being received
 	std::string call, name, qth;
 	std::string mycall;
 	for (size_t i = 0; i < progdefaults.myCall.size(); i++)
 		mycall += (char)toupper((unsigned char)progdefaults.myCall[i]);
+	std::vector<std::string> wc = w;
+	if (tail_open && !wc.empty()) wc.pop_back();
 	for (size_t i = 0; i < w.size(); i++) {
 		if (w[i] == "DE" && i + 1 < w.size() && is_call(w[i + 1]) && w[i + 1] != mycall)
 			call = w[i + 1];
-		if (w[i] == "NAME" || w[i] == "OP" || w[i] == "OPERATOR") {
+		if (w[i] == "CQ") {	// CQ CQ SP9ABC / CQ DX SP9ABC
 			size_t j = i + 1;
-			while (j < w.size() && (w[j] == "IS" || w[j] == "=")) j++;
-			if (j < w.size() && is_word(w[j], 2, 12)) name = w[j];
+			while (j < w.size() && (w[j] == "CQ" || w[j] == "DX" || w[j] == "TEST")) j++;
+			if (j < w.size() && is_call(w[j]) && w[j] != mycall) call = w[j];
 		}
-		if (w[i] == "QTH") {
+		if (i >= wc.size()) continue;
+		if (wc[i] == "NAME" || wc[i] == "OP" || wc[i] == "OPERATOR") {
 			size_t j = i + 1;
-			while (j < w.size() && (w[j] == "IS" || w[j] == "HR" || w[j] == "=")) j++;
-			if (j < w.size() && is_word(w[j], 2, 15)) {
-				qth = w[j];
-				if (j + 1 < w.size() && is_word(w[j + 1], 2, 15)) qth += " " + w[j + 1];
+			while (j < wc.size() && (wc[j] == "IS" || wc[j] == "=")) j++;
+			if (j < wc.size() && is_word(wc[j], 2, 12)) name = wc[j];
+		}
+		if (wc[i] == "QTH") {
+			size_t j = i + 1;
+			while (j < wc.size() && (wc[j] == "IS" || wc[j] == "HR" || wc[j] == "=")) j++;
+			if (j < wc.size() && is_word(wc[j], 2, 15)) {
+				qth = wc[j];
+				if (j + 1 < wc.size() && is_word(wc[j + 1], 2, 15)) qth += " " + wc[j + 1];
 			}
 		}
 	}
@@ -220,6 +230,7 @@ void tick()
 	std::lock_guard<std::mutex> g(mx);
 	if (!en || !have_ref) return;
 	long long t = now_ms();
+	if (!buf.empty() && buf[buf.size() - 1] != ' ') parse();	// call sign at the end of the text, word not finished yet
 	if (t < hold_until) return;
 	double f = cur_f();
 	if (rebase) { rebase = false; ref_f = f; return; }

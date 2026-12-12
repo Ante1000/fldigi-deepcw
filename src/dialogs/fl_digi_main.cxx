@@ -67,10 +67,11 @@ void show_sizes()
 // compared to the old full-width bar. The remaining width is left empty.
 class Status_group_A : public Fl_Group {
 public:
-	Status_group_A(int X, int Y, int W, int H, const char *l = 0) : Fl_Group(X, Y, W, H, l) {}
+	int left_w;	// width of the left part (Status2 / the DeepAI counters) in front of the signal bar
+	Status_group_A(int X, int Y, int W, int H, const char *l = 0) : Fl_Group(X, Y, W, H, l), left_w(112) {}
 	void layout_svu() {
 		if (!svu || !Status2) return;
-		int left = Status2->x() + Status2->w();
+		int left = x() + left_w;
 		int avail = x() + w() - left;
 		// width of the old bar for this window width, divided by 2.1
 		int want = (int)((w() + 98) / 2.1);
@@ -84,6 +85,17 @@ public:
 		layout_svu();
 	}
 };
+
+// DeepAI mode: the three counters are in front of the signal bar; in classic mode only Status2
+void status_group_A_left(int w)
+{
+	Status_group_A *g = static_cast<Status_group_A *>(status_group_A);
+	if (!g) return;
+	g->left_w = w;
+	if (Status2) Status2->size(w < 112 ? w : 112, Status2->h());
+	g->layout_svu();
+	g->redraw();
+}
 
 void create_status_group ( int X, int Y, int W, int Hstatus)
 {
@@ -124,12 +136,12 @@ void create_status_group ( int X, int Y, int W, int Hstatus)
 { // status group A
 		status_group_A = new Status_group_A(
 			rightof(Status1), Y,
-			W - rightof(Status1) - bwCounter - 82 - bwAfcOnOff - bwSqlOnOff - cbwidth - Wwarn, Hstatus, "");
+			W - rightof(Status1) - bwCounter - 86 - bwAfcOnOff - bwSqlOnOff - cbwidth - Wwarn, Hstatus, "");
 
 			status_group_A->box(FL_FLAT_BOX);
 			Status2 = new Fl_Box(
 				status_group_A->x(), Y,
-				3 * bwCounter, Hstatus, "STATUS2");
+				112, Hstatus, "STATUS2");
 			Status2->box(FL_DOWN_BOX);
 			Status2->color(FL_BACKGROUND2_COLOR);
 			Status2->align(FL_ALIGN_LEFT|FL_ALIGN_INSIDE);
@@ -319,9 +331,9 @@ void create_status_group ( int X, int Y, int W, int Hstatus)
 		tx_timer->hide();
 }
 
-		btnAutoFill = new Fl_Check_Button(rightof(cws_group), Y, 82, Hstatus, _("Auto-fill"));
+		btnAutoFill = new Fl_Check_Button(rightof(cws_group), Y, 86, Hstatus, _("Auto-fill"));
 		btnAutoFill->down_box(FL_DOWN_BOX);
-		btnAutoFill->labelsize(FL_NORMAL_SIZE - 1);
+		btnAutoFill->labelsize(FL_NORMAL_SIZE);
 		btnAutoFill->value(progdefaults.CWautofill);
 		btnAutoFill->callback(cb_btnAutoFill);
 		btnAutoFill->tooltip(_("Auto-fill: take call sign, name (name/op/operator), QTH and the outgoing\nRST (from the DeepAI S/N) from the received CW text.\nCleared when the cursor / VFO moves more than 15 Hz."));

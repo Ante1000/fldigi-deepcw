@@ -391,6 +391,7 @@ extern void callback_set_metric(double metric);
 extern void put_cwRcvWPM(double wpm);
 extern void deepcw_ui_apply();
 extern void set_default_op();
+extern void status_group_A_left(int w);
 extern void autofill_ui_apply(int mask, std::string *call, std::string *name, std::string *qth, std::string *rst);
 extern Fl_Check_Button *btnAutoFill;
 extern void cb_btnAutoFill(Fl_Widget *w, void *d);
