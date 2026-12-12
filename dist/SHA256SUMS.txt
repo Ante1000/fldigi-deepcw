@@ -1,1 +1,1 @@
-afc16eac967129f0d0b12b0f8f7f1d47bbb0f05223d5319a8e3ec470871d574c  Fldigi-4.2.13-DeepCW-setup.exe
+ce966e3f9380aaaaa4d9faade6dd5a2f538e04db2c42e21b044cf75a90fcf363  Fldigi-4.2.13-DeepCW-setup.exe

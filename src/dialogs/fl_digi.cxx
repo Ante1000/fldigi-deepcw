@@ -9389,7 +9389,7 @@ void deepcw_create_bar(int xb, int wb, int xd, int wd, int Y, int H)
 		cntDeepDelay->arrowpx(AR);
 		cntDeepDelay->unit("s");
 		cntDeepDelay->minimum(1);
-		cntDeepDelay->maximum(6);
+		cntDeepDelay->maximum(5);
 		cntDeepDelay->step(1);
 		cntDeepDelay->lstep(1);
 		cntDeepDelay->value(progdefaults.CWdeepdelay);
