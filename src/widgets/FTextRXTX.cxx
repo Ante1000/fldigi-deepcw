@@ -791,6 +791,17 @@ void parseSQSO(std::string str)
 // 3 - ctrl-left click on first word
 // 4 - shift-ctrl-left click on first word
 
+// the operator field holds "OM" by default: that counts as empty here
+static bool name_blank()
+{
+	const char *v = inpName->value();
+	return !v[0] || !strcmp(v, "OM");
+}
+
+// QTH is inserted by a double click only; the first click of the double click may already have put
+// the same word into the name field - that is undone
+static std::string click_prev_name, click_name_word;
+
 int FTextRX::handle_qso_data(int start, int end)
 {
 	if (start < 0 || end < 0) return 0;
@@ -1256,6 +1267,15 @@ int FTextRX::handle_qso_data(int start, int end)
 		restoreFocus(91);
 		return 1;
 	} else {
+		if (Fl::event_clicks() > 0) {	// double click: QTH
+			if (call.match(s) || rst.match(s)) return 1;
+			if (click_name_word == p && !strcmp(inpName->value(), p)) set_name(click_prev_name);
+			click_name_word.clear();
+			inpQTH->value(p);
+			log_callback(inpQTH);
+			restoreFocus();
+			return 1;
+		}
 		if (loc.match(s) && inpCall->value()[0]) {
 			inpLoc->value(p);
 			log_callback(inpLoc);
@@ -1275,16 +1295,13 @@ int FTextRX::handle_qso_data(int start, int end)
 			set_rst(s);
 			restoreFocus();
 			return 1;
-		} else if (!inpName->value()[0]) {
+		} else if (name_blank()) {
+			click_prev_name = inpName->value();
+			click_name_word = p;
 			set_name(p);
 			restoreFocus();
 			return 1;
-		} else if (!inpQTH->value()[0]) {
-			inpQTH->value(p);
-			log_callback(inpQTH);
-			restoreFocus();
-			return 1;
-		} else if (!inpState->value()[0]) {
+		} else if (inpState->active() && !inpState->value()[0] && check_field(ucasestr(p), cSTATE)) {
 			set_state(p);
 			log_callback(inpState);
 			restoreFocus();

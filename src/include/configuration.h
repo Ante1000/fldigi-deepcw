@@ -602,9 +602,9 @@
         ELEM_(bool, CWautofill, "CWAUTOFILL",                                           \
               "Auto-fill call, name, QTH and outgoing RST from the received CW text",     \
               false)                                                                    \
-        ELEM_(double, CWsmeterCal, "CWSMETERCAL",                                       \
+        ELEM_(double, CWsmeterCal, "CWSMETERCAL0",                                       \
               "S-meter calibration of the DeepAI S/N report (dB added before S units)",   \
-              7.5)                                                                      \
+              0.0)                                                                      \
         ELEM_(double, CWdeepnoise, "CWDEEPNOISE",                                       \
               "DeepCW noise level multiplier of the input normalisation (0.5..4)",      \
               2.0)                                                                      \

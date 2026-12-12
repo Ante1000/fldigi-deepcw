@@ -3643,6 +3643,30 @@ void put_Sn(const char *txt)
 	REQ(&set_sn_label, new std::string(txt));
 }
 
+// ST / PR only for USA / Canada call signs, County only for USA / UK; otherwise the fields are greyed out
+void update_region_fields()
+{
+	if (bWF_only) return;
+	std::string c = inpCall ? inpCall->value() : "";
+	std::string cn;
+	if (!c.empty()) {
+		const struct dxcc *e = dxcc_lookup(c.c_str());
+		if (e && e->country) cn = e->country;
+	}
+	bool us = cn == "United States" || cn == "Alaska" || cn == "Hawaii";
+	bool ca = cn.find("Canada") != std::string::npos;
+	bool uk = cn == "England" || cn == "Scotland" || cn == "Wales" || cn == "Northern Ireland";
+	struct { Fl_Widget *w; bool on; } t[] = {
+		{ inpState, us }, { inpVEprov, ca }, { cboCountyQSO, us || uk }
+	};
+	for (size_t i = 0; i < sizeof(t) / sizeof(t[0]); i++) {
+		if (!t[i].w) continue;
+		if (t[i].on) t[i].w->activate(); else t[i].w->deactivate();
+	}
+}
+
+bool region_state_ok() { return inpState && inpState->active(); }
+
 void set_default_op()
 {
 	if (bWF_only || !inpName) return;
@@ -3724,6 +3748,7 @@ void clearQSO()
 	set599();
 	updateOutSerNo();
 	set_default_op();
+	update_region_fields();
 	autofill::reset_state();
 }
 
@@ -3822,6 +3847,7 @@ void cb_call(Fl_Widget* w, void*)
 	}
 
 	new_call = inpCall->value();
+	update_region_fields();
 
 	if (new_call.length() > MAX_CALL) {
 		new_call.erase(MAX_CALL);
@@ -9224,6 +9250,7 @@ void create_fl_digi_main(int argc, char** argv)
 	else
 		create_fl_digi_main_primary();
 	set_default_op();
+	update_region_fields();
 	if (btnAutoFill) autofill::enable(progdefaults.CWautofill);
 
 #if defined(__WOE32__)

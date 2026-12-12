@@ -391,6 +391,8 @@ extern void callback_set_metric(double metric);
 extern void put_cwRcvWPM(double wpm);
 extern void deepcw_ui_apply();
 extern void set_default_op();
+extern void update_region_fields();
+extern bool region_state_ok();
 extern void put_Sn(const char *txt);
 extern Fl_Box *SnBox;
 extern void status_group_A_left(int w);

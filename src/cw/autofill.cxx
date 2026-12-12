@@ -50,7 +50,7 @@ static double cur_f()
 int s_units(double snr, int &plus)
 {
 	plus = 0;
-	snr += progdefaults.CWsmeterCal;	// calibration (Configure / Modem / CW)
+	snr += 7.5 + progdefaults.CWsmeterCal;	// built-in compensation + user calibration (Configure / Modem / CW, default 0)
 	if (snr < 0) return 1;
 	if (snr < 30.0) {
 		int n = 1 + (int)(snr / 3.75);
