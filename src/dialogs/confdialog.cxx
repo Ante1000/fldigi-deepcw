@@ -12219,7 +12219,8 @@ Fl_Double_Window* ConfigureDialog() {
           btnCWdeepcw->callback((Fl_Callback*)cb_btnCWdeepcw);
           o->value(progdefaults.CWdeepcw);
         } // Fl_Check_Button* btnCWdeepcw
-        { Fl_Counter2* o = cntCWsmeterCal = new Fl_Counter2(330, 50, 80, 22, _("S-meter calibration (dB)"));
+        { Fl_Counter2* o = cntCWsmeterCal = new Fl_Counter2(330, 50, 80, 22, _("S-meter\noffset (dB)"));
+          cntCWsmeterCal->labelsize(12);
           cntCWsmeterCal->tooltip(_("DeepAI: correction in dB added to the S/N (500 Hz) before it is converted to S units and to the outgoing RST report"));
           cntCWsmeterCal->type(1);
           cntCWsmeterCal->minimum(-30);
