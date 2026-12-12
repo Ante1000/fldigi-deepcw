@@ -295,7 +295,7 @@ public:
 	// Text is committed once it is 'sec' seconds old (1..4): longer = fewer word-space errors, more delay.
 	void set_delay_seconds(int sec)
 	{
-		sec = std::max(1, std::min(4, sec));
+		sec = std::max(1, std::min(6, sec));
 		freeze_guard_frames = (int)floor(sec * m.sample_rate / (double)hop + 0.5);
 		left_context_frames = (int)floor((sec + 2) * m.sample_rate / (double)hop + 0.5);
 	}
@@ -792,7 +792,7 @@ bool engine::load(const std::string &model_path, const std::string &json_path,
 void engine::set_delay(int seconds)
 {
 	if (!p->is_loaded) return;
-	seconds = std::max(1, std::min(4, seconds));
+	seconds = std::max(1, std::min(6, seconds));
 	if (p->cur_delay != seconds) {
 		p->cur_delay = seconds;
 		p->delay_req = seconds;

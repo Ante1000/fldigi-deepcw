@@ -28,7 +28,7 @@ public:
 	// Fetch decoded text produced so far (non-blocking). Returns false if none.
 	bool get_text(std::string &out);
 
-	// Accuracy/delay trade-off: seconds of look-ahead before text is committed (1..4, default 2).
+	// Accuracy/delay trade-off: seconds of look-ahead before text is committed (1..6, default 2).
 	void set_delay(int seconds);
 
 	// Noise level multiplier of the input normalisation (0.2..5, default 1 = estimated level).
