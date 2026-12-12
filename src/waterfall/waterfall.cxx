@@ -430,16 +430,6 @@ void WFdisp::makeMarker()
 			for (int i = bw_hi - msize; i <= bw_hi + msize; i++)
 				*(clrM + i + incr) = RGBcursor;
 	}
-
-	// CW: thin (1 screen pixel) cursor line in the middle of the span frame
-	if (mode == MODE_CW) {
-		int half = step / 2;
-		for (int y = 0; y < WFMARKER - 2; y++) {
-			RGB *row = clrM + y * scale_width;
-			for (int i = -half; i < -half + step; i++)
-				*(row + i) = RGBcursor;
-		}
-	}
 }
 
 void WFdisp::makeScale() {
@@ -1250,6 +1240,8 @@ case Step: for (int row = 0; row < image_height; row++) { \
 					rgbi2 = rgbi1;
 				}
 
+				RGBI *posc = fft_img + (carrierfreq - offset) / step;
+				bool cwcenter = (mode == MODE_CW) && posc >= fft_img && posc < fft_img + disp_width;
 				if (progdefaults.UseWideTracks) {
 					for (int y = 0; y < image_height; y ++) {
 						*(pos1 + 1) = *(pos1 - 1) = *pos1 = rgbi1;
@@ -1265,6 +1257,10 @@ case Step: for (int row = 0; row < image_height; row++) { \
 						pos2 += disp_width;
 					}
 				}
+				// CW: thin 1-pixel line in the middle of the box = decoded carrier
+				if (cwcenter)
+					for (int y = 0; y < image_height; y ++)
+						*(posc + y * disp_width) = rgbi1;
 			}
 		}
 	}
@@ -1485,6 +1481,16 @@ void WFdisp::drawspectrum() {
 		x(), y() + WFSCALE + WFMARKER + WFTEXT,
 		disp_width, image_height,
 		1, IMAGE_WIDTH / step);
+
+	// CW: thin blue 1-pixel line in the middle of the BW box = decoded carrier
+	if (active_modem && progdefaults.UseBWTracks && active_modem->get_mode() == MODE_CW) {
+		int cx = (carrierfreq - offset) / step;
+		if (cx >= 0 && cx < disp_width) {
+			int y0 = y() + WFSCALE + WFMARKER + WFTEXT;
+			fl_color(FL_BLUE);
+			fl_line(x() + cx, y0, x() + cx, y0 + image_height - 1);
+		}
+	}
 	drawScale();
 }
 
