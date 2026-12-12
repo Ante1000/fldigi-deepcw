@@ -119,6 +119,9 @@ protected:
 	long long	bf_t;
 	long		bf_rf;
 	bool		bf_marker;
+	std::string	bf_hold;			// replayed text, held back until it is long enough
+	bool		bf_holding;
+	long long	bf_hold_until;
 	void		deepcw_backfill(double f, double bw);
 	void		deepcw_diag(const double *buf, int len);
 

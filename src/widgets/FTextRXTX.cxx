@@ -245,9 +245,9 @@ FTextRX::~FTextRX()
 ///
 /// @return
 ///
-// Long press: holding the left mouse button 1500 ms in the RX or TX text window clears it
+// Long press: holding the left mouse button 1200 ms in the RX or TX text window clears it
 // (the pointer must not move more than a few pixels, so selecting text with the mouse is not affected).
-static const double LONGPRESS_S = 1.5;
+static const double LONGPRESS_S = 1.2;
 static int lp_mx = 0, lp_my = 0;
 
 static void longpress_cb(void *p)

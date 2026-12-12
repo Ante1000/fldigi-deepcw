@@ -605,6 +605,9 @@
         ELEM_(double, CWsmeterCal, "CWSMETERCAL0",                                       \
               "S-meter calibration of the DeepAI S/N report (dB added before S units)",   \
               0.0)                                                                      \
+        ELEM_(int, CWdeephist, "CWDEEPHIST",                                            \
+              "DeepCW audio history for decoding backwards after the cursor moves (s)",  \
+              40)                                                                       \
         ELEM_(double, CWdeepnoise, "CWDEEPNOISE",                                       \
               "DeepCW noise level multiplier of the input normalisation (0.5..4)",      \
               2.0)                                                                      \

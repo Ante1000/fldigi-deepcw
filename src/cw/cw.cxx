@@ -264,7 +264,7 @@ void cw::tx_init()
 void cw::rx_init()
 {
 	if (dcw) dcw->reset();
-	bf_n = 0; bf_ref = -1; bf_marker = false;
+	bf_n = 0; bf_ref = -1; bf_marker = false; bf_holding = false; bf_hold.clear();
 	deepcw_ui_update();
 	cw_receive_state = RS_IDLE;
 	smpl_ctr = 0;
@@ -326,7 +326,7 @@ cw::cw() : modem()
 {
 	dcw = 0;
 	dcw_tried = false;
-	bf_w = bf_n = 0; bf_ref = bf_prev = -1; bf_t = 0; bf_rf = 0; bf_marker = false;
+	bf_w = bf_n = 0; bf_ref = bf_prev = -1; bf_t = 0; bf_rf = 0; bf_marker = false; bf_holding = false; bf_hold_until = 0;
 	cap |= CAP_BW;
 
 	mode = MODE_CW;
@@ -1003,6 +1003,9 @@ void cw::deepcw_backfill(double f, double bw)
 	dcw->snr_reset();
 	autofill::new_station();
 	bf_marker = true;
+	bf_holding = true;
+	bf_hold.clear();
+	bf_hold_until = bf_now_ms() + 3000 + (long long)(50.0 * n / samplerate);	// decoding takes ~ 1/25 of the length
 	std::vector<double> tmp(1024);
 	for (size_t done = 0; done < n; ) {
 		size_t m = std::min((size_t)1024, n - done);
@@ -1023,7 +1026,10 @@ void cw::deepcw_feed(const double *buf, int len)
 	dcw->set_noise_scale(progdefaults.CWdeepnoise);
 
 	// history ring (30 s of the raw audio) and detection of "the cursor jumped to another signal"
-	size_t cap = (size_t)(30.0 * samplerate);
+	double hs = progdefaults.CWdeephist;
+	if (hs < 10) hs = 10;
+	if (hs > 180) hs = 180;
+	size_t cap = (size_t)(hs * samplerate);
 	if (bf_ring.size() != cap) { bf_ring.assign(cap, 0.0f); bf_w = 0; bf_n = 0; }
 	double f = frequency;
 	long rf = wf ? (long)wf->rfcarrier() : 0;
@@ -1053,17 +1059,32 @@ void cw::deepcw_feed(const double *buf, int len)
 		dcw->process(buf, len, samplerate, frequency, bw);
 	deepcw_diag(buf, len);
 	std::string txt;
-	if (dcw->get_text(txt)) {
-		if (bf_marker) {
-			static const char mk[] = "\n[history] ";
+	bool got = dcw->get_text(txt);
+	if (bf_holding) {
+		// text of the replayed history is only shown when it is long enough (not "E", "TT", ...)
+		if (got) bf_hold += txt;
+		int cnt = 0;
+		for (size_t i = 0; i < bf_hold.size(); i++) if (!isspace((unsigned char)bf_hold[i])) cnt++;
+		if (cnt >= 6) {
+			bf_holding = false;
+			static const char mk[] = "\n[hist] ";
 			for (const char *p = mk; *p; p++) put_rx_char(*p, FTextBase::CTRL);
 			bf_marker = false;
-		}
+			txt = bf_hold;
+			got = true;
+			bf_hold.clear();
+		} else if (bf_now_ms() >= bf_hold_until) {
+			bf_holding = false;
+			bf_hold.clear();
+			got = false;
+		} else
+			got = false;
+	}
+	if (got)
 		for (size_t n = 0; n < txt.length(); n++) {
 			put_rx_char(txt[n], FTextBase::RECV);
 			autofill::rx_char(txt[n]);
 		}
-	}
 }
 
 int cw::rx_process(const double *buf, int len)
