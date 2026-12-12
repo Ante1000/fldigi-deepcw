@@ -147,6 +147,9 @@ static void parse()
 			while (j < w.size() && (w[j] == "CQ" || w[j] == "DX" || w[j] == "TEST")) j++;
 			if (j < w.size() && is_call(w[j]) && w[j] != mycall) call = w[j];
 		}
+		// glued "CQIK6NHA" -> IK6NHA
+		if (w[i].size() > 4 && w[i].compare(0, 2, "CQ") == 0 && is_call(w[i].substr(2)) && w[i].substr(2) != mycall && call.empty())
+			call = w[i].substr(2);
 		if (i >= wc.size()) continue;
 		if (wc[i] == "NAME" || wc[i] == "OP" || wc[i] == "OPERATOR") {
 			size_t j = i + 1;
@@ -161,6 +164,31 @@ static void parse()
 				if (j + 1 < wc.size() && is_word(wc[j + 1], 2, 15)) qth += " " + wc[j + 1];
 			}
 		}
+	}
+	// A call sign that is repeated (also broken up by the decoder: "IK 6 NHA", "LA4E JA") wins over the
+	// first guess: candidates are 1..3 consecutive words joined, counted over the whole text.
+	{
+		std::vector<std::pair<std::string, int> > cand;
+		for (size_t i = 0; i < w.size(); i++) {
+			std::string j;
+			for (size_t k = 0; k < 3 && i + k < w.size(); k++) {
+				j += w[i + k];
+				if (j.size() > 12) break;
+				std::string c2 = j;
+				if (c2.compare(0, 2, "CQ") == 0 && k == 0 && c2.size() > 4) c2 = c2.substr(2);
+				if (!is_call(c2) || c2 == mycall) continue;
+				bool found = false;
+				for (size_t q = 0; q < cand.size(); q++)
+					if (cand[q].first == c2) { cand[q].second++; found = true; }
+				if (!found) cand.push_back(std::make_pair(c2, 1));
+			}
+		}
+		std::string best; int bc = 1;
+		for (size_t q = 0; q < cand.size(); q++)
+			if (cand[q].second > bc || (cand[q].second == bc && cand[q].second >= 2 && cand[q].first.size() > best.size())) {
+				best = cand[q].first; bc = cand[q].second;
+			}
+		if (!best.empty() && bc >= 2) call = best;
 	}
 	upd u; u.mask = 0;
 	if (!call.empty() && call != w_call) { u.mask |= 1; u.call = w_call = call; }

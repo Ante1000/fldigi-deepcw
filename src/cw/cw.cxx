@@ -984,6 +984,8 @@ void cw::deepcw_diag(const double *buf, int len)
 	}
 }
 
+static long af_cm = 0, af_c2n = 0;	// characters of the main / narrow decoder (auto-fill source choice)
+
 void cw::deepcw_feed(const double *buf, int len)
 {
 	// band-limit around the cursor (user setting, bottom bar "BW")
@@ -1006,19 +1008,27 @@ void cw::deepcw_feed(const double *buf, int len)
 			}
 		}
 		if (dcw2 && dcw2->loaded()) {
-			narrow = true;
+			// fall back to the main decoder text when the narrow one hears much less (fast keying is wider
+			// than the narrow filter): compare the characters of both over ~10 s
+			static long cs = 0;
+			cs += len;
+			if (cs > samplerate * 10) { cs = 0; af_cm /= 2; af_c2n /= 2; }
+			narrow = !(af_cm >= 15 && af_c2n * 3 < af_cm);
 			dcw2->set_delay(progdefaults.CWdeepdelay);
 			dcw2->set_noise_scale(progdefaults.CWdeepnoise);
 			dcw2->process(buf, len, samplerate, frequency, autofill::FILTER_BW);
 			std::string t2;
-			if (dcw2->get_text(t2))
-				for (size_t n = 0; n < t2.length(); n++) autofill::rx_char(t2[n]);
+			if (dcw2->get_text(t2)) {
+				af_c2n += t2.length();
+				if (narrow) for (size_t n = 0; n < t2.length(); n++) autofill::rx_char(t2[n]);
+			}
 		}
 	}
 	std::string txt;
 	if (dcw->get_text(txt))
 		for (size_t n = 0; n < txt.length(); n++) {
 			put_rx_char(txt[n], FTextBase::RECV);
+			af_cm++;
 			if (!narrow) autofill::rx_char(txt[n]);
 		}
 }
