@@ -49,6 +49,7 @@
 #include "trx.h"
 #include "misc.h"
 #include "waterfall.h"
+#include "autofill.h"
 #include "main.h"
 #include "modem.h"
 #include "qrunner.h"
@@ -1563,6 +1564,7 @@ void carrier_cb(Fl_Widget *w, void *v) {
 void do_qsy(bool dir)
 {
 	if (!active_modem) return;
+	autofill::qsy_event();
 	static std::vector<qrg_mode_t> qsy_stack;
 	qrg_mode_t m;
 

@@ -81,6 +81,10 @@ public:
 	bool canSetPTT();
 	bool canGetPTT();
 
+	// Signal strength in dB relative to S9 (Hamlib RIG_LEVEL_STRENGTH); false if the rig cannot report it
+	bool canGetStrength();
+	bool getStrength(int &db, vfo_t vfo = RIG_VFO_CURR);
+
 	void setVFO(vfo_t);
 	vfo_t getVFO();
 

@@ -57,6 +57,7 @@
 #include "main.h"
 
 #include "cw.h"
+#include "autofill.h"
 #include "misc.h"
 #include "configuration.h"
 #include "confdialog.h"
@@ -800,17 +801,21 @@ if (data_num >= 1024) {
 		} else if (progdefaults.CWuseSOMdecoding) {
 			somc = find_winner(cw_buffer, two_dots);
 			if (!somc.empty())
-				for (size_t n = 0; n < somc.length(); n++)
+				for (size_t n = 0; n < somc.length(); n++) {
 					put_rx_char(
 						somc[n],
 						somc[0] == '<' ? FTextBase::CTRL : FTextBase::RECV);
+					if (somc[0] != '<') autofill::rx_char(somc[n]);
+				}
 			cw_ptr = 0;
 			memset(cw_buffer, 0, sizeof(cw_buffer));
 		} else {
-			for (size_t n = 0; n < sc.length(); n++)
+			for (size_t n = 0; n < sc.length(); n++) {
 				put_rx_char(
 					sc[n],
 					sc[0] == '<' ? FTextBase::CTRL : FTextBase::RECV);
+				if (sc[0] != '<') autofill::rx_char(sc[n]);
+			}
 		}
 	} else {
 		if (--synchscope == 0) {
@@ -988,8 +993,10 @@ void cw::deepcw_feed(const double *buf, int len)
 	deepcw_diag(buf, len);
 	std::string txt;
 	if (dcw->get_text(txt))
-		for (size_t n = 0; n < txt.length(); n++)
+		for (size_t n = 0; n < txt.length(); n++) {
 			put_rx_char(txt[n], FTextBase::RECV);
+			autofill::rx_char(txt[n]);
+		}
 }
 
 int cw::rx_process(const double *buf, int len)
@@ -1017,18 +1024,28 @@ int cw::rx_process(const double *buf, int len)
 
 	if (!clrcount--) clear_syncscope();
 
+	// once per second: cursor / VFO monitoring of the auto-fill
+	static int af_tick = 0;
+	af_tick += len;
+	bool sec = false;
+	if (af_tick >= samplerate) { af_tick = 0; sec = true; autofill::tick(); }
+
 	if (progdefaults.CWdeepcw && dcw && dcw->loaded()) {
 		// DeepAI: the level indicator shows the S/N of the band around the cursor (30 dB = full scale)
 		double snr = dcw->snr_db();
 		double dm = snr * (100.0 / 30.0);
 		display_metric(dm < 0 ? 0 : (dm > 100 ? 100 : dm));
-		static int tick = 0;
-		tick += len;
-		if (tick >= samplerate) {
-			tick = 0;
+		if (autofill::take_snr_reset()) dcw->snr_reset();
+		if (sec) {
+			double s500 = 0, win = 0;
+			bool ok = dcw->snr500(s500, win);
 			char b[96];
-			snprintf(b, sizeof(b), "S/N %.0f dB   BW %d Hz   delay %d s",
-				snr < 0 ? 0.0 : snr, (int)progdefaults.CWdeepbw, (int)progdefaults.CWdeepdelay);
+			if (ok) {
+				autofill::snr_update(s500);
+				snprintf(b, sizeof(b), "%s   S/N %.0f dB (500 Hz, %.0f s)",
+					autofill::s_text(s500).c_str(), s500, win);
+			} else
+				snprintf(b, sizeof(b), "S-   S/N ...  (3 s)");
 			put_Status2("DeepAI");
 			put_status(b);
 		}

@@ -37,6 +37,12 @@ public:
 	// Estimated signal-to-noise ratio (dB) of the band around the cursor (peak vs. gap power, last 6 s).
 	double snr_db() const;
 
+	// Signal-to-noise ratio normalised to a 500 Hz noise bandwidth (dB), averaged over the signal history:
+	// no value (returns false) during the first 3 s, then the averaging window grows with the reception time
+	// up to 20 s. Updated about once per second.
+	bool snr500(double &db, double &window_s) const;
+	void snr_reset();	// forget the S/N history (cursor moved to another station)
+
 	// Human readable statistics / last error, for the log.
 	std::string stats();
 

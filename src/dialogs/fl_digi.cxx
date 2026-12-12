@@ -117,6 +117,7 @@ extern Fl_Scroll       *wefax_pic_rx_scroll;
 
 #include "fileselect.h"
 
+#include "autofill.h"
 #include "smeter.h"
 #include "pwrmeter.h"
 
@@ -3628,6 +3629,52 @@ Fl_Input2* log_fields[] = {
 
 }
 
+Fl_Check_Button *btnAutoFill = (Fl_Check_Button *)0;
+
+void set_default_op()
+{
+	if (bWF_only || !inpName) return;
+	inpName->value("OM");
+	inpName->redraw();
+}
+
+static void af_rst_out(const char *v)
+{
+	Fl_Input2 *f[] = { inpRstOut, inpRstOut1, inpRstOut2, inpRstOut3, inpRstOut4 };
+	for (size_t i = 0; i < sizeof(f) / sizeof(f[0]); i++)
+		if (f[i]) { f[i]->value(v); f[i]->redraw(); }
+}
+
+// Applies what the auto-fill found (mask: 1 call, 2 name, 4 QTH, 8 outgoing RST). Empty value = reset to default.
+void autofill_ui_apply(int mask, std::string *call, std::string *name, std::string *qth, std::string *rst)
+{
+	if (!bWF_only) {
+		if ((mask & 1) && inpCall) {
+			inpCall->value(call->c_str());
+			inpCall->do_callback();
+		}
+		if (mask & 2) {
+			if (name->empty()) set_default_op();
+			else if (inpName) { inpName->value(name->c_str()); inpName->do_callback(); }
+		}
+		if ((mask & 4) && inpQth) {
+			inpQth->value(qth->c_str());
+			inpQth->do_callback();
+		}
+		if (mask & 8)
+			af_rst_out(rst->empty() ? (progdefaults.RSTdefault ? "599" : "") : rst->c_str());
+	}
+	delete call; delete name; delete qth; delete rst;
+}
+
+void cb_btnAutoFill(Fl_Widget *w, void *)
+{
+	progdefaults.CWautofill = ((Fl_Check_Button *)w)->value();
+	progdefaults.changed = true;
+	autofill::enable(progdefaults.CWautofill);
+	restoreFocus();
+}
+
 void clearQSO()
 {
 	if (bWF_only) return;
@@ -3664,7 +3711,8 @@ void clearQSO()
 
 	set599();
 	updateOutSerNo();
-
+	set_default_op();
+	autofill::reset_state();
 }
 
 void cb_ResetSerNbr()
@@ -4267,6 +4315,8 @@ void qso_save_now()
 	submit_log();
 	if (progdefaults.ClearOnSave)
 		clearQSO();
+	set_default_op();
+	autofill::reset_state();
 }
 
 void qsoSave_cb(Fl_Widget *b, void *)
@@ -9161,6 +9211,8 @@ void create_fl_digi_main(int argc, char** argv)
 		create_fl_digi_main_WF_only();
 	else
 		create_fl_digi_main_primary();
+	set_default_op();
+	if (btnAutoFill) autofill::enable(progdefaults.CWautofill);
 
 #if defined(__WOE32__)
 #  ifndef IDI_ICON

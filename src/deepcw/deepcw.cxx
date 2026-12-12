@@ -548,8 +548,10 @@ struct engine::impl {
 
 	// statistics (diagnostics)
 	std::atomic<long> st_windows, st_fail, st_chars, st_in_samples;
-	std::atomic<double> st_ms, st_in_rms, st_band_rms, st_snr_db;
-	double blk_acc; int blk_n; std::deque<float> blk_ring;	// band power per 50 ms block (S/N estimate)
+	std::atomic<double> st_ms, st_in_rms, st_band_rms, st_snr_db, st_snr500, st_snr500_win;
+	std::atomic<bool> snr500_ok, snr_reset_req;
+	int snr500_cnt;
+	double blk_acc; int blk_n; std::deque<float> blk_ring, blk_long;	// band power per 50 ms block (S/N estimate)
 	std::string last_err;
 	std::atomic<int> delay_req;
 	std::atomic<int> nb_lo, nb_hi;	// pass band (spectrogram bins) used for the noise estimate
@@ -577,7 +579,7 @@ struct engine::impl {
 		transcript_nonempty(false), generation(0)
 	{
 		st_windows = 0; st_fail = 0; st_chars = 0; st_in_samples = 0;
-		st_ms = 0; st_in_rms = 0; st_band_rms = 0; st_snr_db = 0; nb_lo = -1; nb_hi = -1; noise_scale_a = getenv("DEEPCW_NK") ? atof(getenv("DEEPCW_NK")) : 1.0; noise_scale = 1.0; norm_mode = getenv("DEEPCW_NORM") ? atoi(getenv("DEEPCW_NORM")) : 1; blk_acc = 0; blk_n = 0; delay_req = 0; reset_req = false; cur_delay = 2;
+		st_ms = 0; st_in_rms = 0; st_band_rms = 0; st_snr_db = 0; st_snr500 = 0; st_snr500_win = 0; snr500_ok = false; snr_reset_req = false; snr500_cnt = 0; nb_lo = -1; nb_hi = -1; noise_scale_a = getenv("DEEPCW_NK") ? atof(getenv("DEEPCW_NK")) : 1.0; noise_scale = 1.0; norm_mode = getenv("DEEPCW_NORM") ? atoi(getenv("DEEPCW_NORM")) : 1; blk_acc = 0; blk_n = 0; delay_req = 0; reset_req = false; cur_delay = 2;
 	}
 
 	void reset_locked()
@@ -802,6 +804,16 @@ void engine::set_noise_scale(double k) { p->noise_scale_a = k < 0.2 ? 0.2 : (k >
 
 double engine::snr_db() const { return p->st_snr_db; }
 
+bool engine::snr500(double &db, double &window_s) const
+{
+	if (!p->snr500_ok) return false;
+	db = p->st_snr500;
+	window_s = p->st_snr500_win;
+	return true;
+}
+
+void engine::snr_reset() { p->snr_reset_req = true; }
+
 std::string engine::stats()
 {
 	char b[256];
@@ -928,8 +940,26 @@ void engine::process(const double *buf, int len, int in_rate, double tone_hz, do
 		} else { yi = d.zi[n]; yq = d.zq[n]; }
 		d.blk_acc += yi * yi + yq * yq;
 		if (++d.blk_n >= (int)(out_rate * 0.05)) {
+			if (d.snr_reset_req.exchange(false)) { d.blk_ring.clear(); d.blk_long.clear(); d.snr500_ok = false; d.snr500_cnt = 0; }
 			d.blk_ring.push_back((float)(d.blk_acc / d.blk_n));
 			if (d.blk_ring.size() > 120) d.blk_ring.pop_front();	// last 6 s
+			d.blk_long.push_back((float)(d.blk_acc / d.blk_n));
+			if (d.blk_long.size() > 400) d.blk_long.pop_front();	// last 20 s
+			if (d.blk_long.size() >= 60 && ++d.snr500_cnt >= 20) {	// from 3 s of data, once per second
+				d.snr500_cnt = 0;
+				std::vector<float> v(d.blk_long.begin(), d.blk_long.end());
+				size_t lo = v.size() * 15 / 100, hi = v.size() * 90 / 100;
+				std::nth_element(v.begin(), v.begin() + lo, v.end());
+				double noise = std::max(1e-18, (double)v[lo]);
+				std::nth_element(v.begin(), v.begin() + hi, v.end());
+				double sig = (double)v[hi];
+				// (signal + noise) / noise -> signal / noise, then scale the noise to a 500 Hz bandwidth
+				double ebw = filt ? bw_hz : (d.md.max_hz - d.md.min_hz);
+				double lin = std::max(sig - noise, noise * 1e-3) / (noise * (500.0 / std::max(10.0, ebw)));
+				d.st_snr500 = 10 * log10(lin);
+				d.st_snr500_win = v.size() * 0.05;
+				d.snr500_ok = true;
+			}
 			d.blk_acc = 0; d.blk_n = 0;
 			if (d.blk_ring.size() >= 40) {
 				std::vector<float> v(d.blk_ring.begin(), d.blk_ring.end());

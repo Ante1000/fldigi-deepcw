@@ -599,6 +599,9 @@
         ELEM_(bool, CWdeepcw, "CWDEEPCW",                                               \
               "DeepCW neural network decoder (400-1200 Hz model, needs onnxruntime)",   \
               false)                                                                    \
+        ELEM_(bool, CWautofill, "CWAUTOFILL",                                           \
+              "Auto-fill call, name, QTH and outgoing RST from the received CW text",     \
+              false)                                                                    \
         ELEM_(double, CWdeepnoise, "CWDEEPNOISE",                                       \
               "DeepCW noise level multiplier of the input normalisation (0.5..4)",      \
               2.0)                                                                      \

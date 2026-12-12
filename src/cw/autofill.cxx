@@ -1,0 +1,259 @@
+#include <config.h>
+
+#include <string>
+#include <vector>
+#include <set>
+#include <mutex>
+#include <chrono>
+#include <cmath>
+#include <cctype>
+#include <cstdio>
+#include <cstdlib>
+#include <regex>
+
+#include "autofill.h"
+#include "configuration.h"
+#include "waterfall.h"
+#include "modem.h"
+#include "trx.h"
+#include "fl_digi.h"
+#include "qrunner.h"
+
+extern waterfall *wf;
+
+namespace autofill {
+
+static std::mutex mx;
+static bool en = false;
+static bool have_ref = false;		// a signal has been received since the last clear
+static double ref_f = 0;		// cursor + VFO of that signal
+static long long hold_until = 0;	// QSY button: ignore frequency changes until then ...
+static bool rebase = false;		// ... and take the new frequency as reference afterwards
+static std::string buf;			// received text (upper case)
+static std::string w_call, w_name, w_qth, w_rst;	// what has been written to the fields
+static bool snr_reset_flag = false;
+
+static long long now_ms()
+{
+	return std::chrono::duration_cast<std::chrono::milliseconds>(
+		std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+static double cur_f()
+{
+	double a = active_modem ? active_modem->get_freq() : 0;
+	double rf = wf ? (double)wf->rfcarrier() : 0;
+	if (rf <= 0) return a;			// no CAT: only the cursor frequency counts
+	return (wf->USB() ? rf + a : rf - a);
+}
+
+int s_units(double snr, int &plus)
+{
+	plus = 0;
+	if (snr < 0) return 1;
+	if (snr < 30.0) {
+		int n = 1 + (int)(snr / 3.75);
+		return n > 8 ? 8 : n;
+	}
+	double p = (snr - 30.0) / 15.0 * 60.0;
+	plus = (int)(p + 0.5);
+	if (plus > 60) plus = 60;
+	return 9;
+}
+
+std::string s_text(double snr)
+{
+	int plus;
+	int n = s_units(snr, plus);
+	char b[16];
+	if (n < 9) snprintf(b, sizeof(b), "S%d", n);
+	else if (plus > 0) snprintf(b, sizeof(b), "S9+%d", plus);
+	else snprintf(b, sizeof(b), "S9");
+	return b;
+}
+
+std::string rst_for(double snr)
+{
+	int plus;
+	int n = s_units(snr, plus);
+	if (n < 4) n = 4;
+	char b[8];
+	snprintf(b, sizeof(b), "5%d9", n);
+	return b;
+}
+
+// ---------------------------------------------------------------------------------------------
+// text analysis
+
+static bool is_call(const std::string &w)
+{
+	static const std::regex re("^([A-Z]{1,2}|[0-9][A-Z]|[A-Z][0-9])[0-9][A-Z]{1,4}(/[A-Z0-9]{1,4})?$");
+	return std::regex_match(w, re);
+}
+
+static bool is_word(const std::string &w, size_t lo, size_t hi)
+{
+	if (w.size() < lo || w.size() > hi) return false;
+	static const std::set<std::string> stop = {
+		"IS", "ES", "AND", "THE", "HR", "HERE", "MY", "UR", "RST", "QTH", "NAME", "OP", "OPERATOR", "DE",
+		"CQ", "PSE", "PLS", "K", "KN", "BK", "AR", "SK", "TNX", "TKS", "FB", "ANT", "RIG", "WX", "PWR",
+		"TEMP", "QSL", "QRZ", "TEST", "RPT", "AGE", "HW", "CPY", "GM", "GA", "GE", "GN", "CUL", "TU", "VY",
+		"WID", "WITH", "IN", "AT", "NR", "SRI", "SORRY", "QRM", "QRN", "QSB", "QRP", "QRO"
+	};
+	if (stop.count(w)) return false;
+	for (size_t i = 0; i < w.size(); i++)
+		if (w[i] < 'A' || w[i] > 'Z') return false;
+	return true;
+}
+
+static std::vector<std::string> split(const std::string &s)
+{
+	std::vector<std::string> v;
+	std::string cur;
+	for (size_t i = 0; i < s.size(); i++) {
+		if (s[i] == ' ') { if (!cur.empty()) { v.push_back(cur); cur.clear(); } }
+		else cur += s[i];
+	}
+	if (!cur.empty()) v.push_back(cur);
+	return v;
+}
+
+struct upd { int mask; std::string call, name, qth, rst; };
+
+// ui glue lives in fl_digi.cxx
+static void post(const upd &u)
+{
+	REQ(&autofill_ui_apply, u.mask, new std::string(u.call), new std::string(u.name),
+		new std::string(u.qth), new std::string(u.rst));
+}
+
+// called with 'mx' held, right after a word has been completed
+static void parse()
+{
+	std::vector<std::string> w = split(buf);
+	std::string call, name, qth;
+	std::string mycall;
+	for (size_t i = 0; i < progdefaults.myCall.size(); i++)
+		mycall += (char)toupper((unsigned char)progdefaults.myCall[i]);
+	for (size_t i = 0; i < w.size(); i++) {
+		if (w[i] == "DE" && i + 1 < w.size() && is_call(w[i + 1]) && w[i + 1] != mycall)
+			call = w[i + 1];
+		if (w[i] == "NAME" || w[i] == "OP" || w[i] == "OPERATOR") {
+			size_t j = i + 1;
+			while (j < w.size() && (w[j] == "IS" || w[j] == "=")) j++;
+			if (j < w.size() && is_word(w[j], 2, 12)) name = w[j];
+		}
+		if (w[i] == "QTH") {
+			size_t j = i + 1;
+			while (j < w.size() && (w[j] == "IS" || w[j] == "HR" || w[j] == "=")) j++;
+			if (j < w.size() && is_word(w[j], 2, 15)) {
+				qth = w[j];
+				if (j + 1 < w.size() && is_word(w[j + 1], 2, 15)) qth += " " + w[j + 1];
+			}
+		}
+	}
+	upd u; u.mask = 0;
+	if (!call.empty() && call != w_call) { u.mask |= 1; u.call = w_call = call; }
+	if (!name.empty() && name != w_name) { u.mask |= 2; u.name = w_name = name; }
+	if (!qth.empty() && qth != w_qth) { u.mask |= 4; u.qth = w_qth = qth; }
+	if (u.mask) post(u);
+}
+
+// ---------------------------------------------------------------------------------------------
+
+bool enabled() { return en; }
+
+static void clear_written_locked()
+{
+	upd u; u.mask = 0;
+	if (!w_call.empty()) u.mask |= 1;
+	if (!w_name.empty()) u.mask |= 2;
+	if (!w_qth.empty()) u.mask |= 4;
+	if (!w_rst.empty()) u.mask |= 8;
+	w_call.clear(); w_name.clear(); w_qth.clear(); w_rst.clear();
+	u.mask |= 2;	// the operator field always goes back to "OM"
+	post(u);
+}
+
+void enable(bool on)
+{
+	std::lock_guard<std::mutex> g(mx);
+	if (on == en) return;
+	en = on;
+	have_ref = false;
+	buf.clear();
+	rebase = false;
+	if (!on) clear_written_locked();
+	snr_reset_flag = true;
+}
+
+void rx_char(int c)
+{
+	if (!en) return;
+	std::lock_guard<std::mutex> g(mx);
+	if (!en) return;
+	if (c == '\n' || c == '\r') c = ' ';
+	if (c < ' ' || c > 'z') return;
+	if (!have_ref) { have_ref = true; ref_f = cur_f(); }
+	c = toupper(c);
+	if (c == ' ' && (buf.empty() || buf[buf.size() - 1] == ' ')) return;
+	buf += (char)c;
+	if (buf.size() > 600) buf.erase(0, buf.size() - 600);
+	if (c == ' ') parse();
+}
+
+void snr_update(double snr)
+{
+	if (!en) return;
+	std::lock_guard<std::mutex> g(mx);
+	if (!en || !have_ref) return;
+	std::string r = rst_for(snr);
+	if (r == w_rst) return;
+	w_rst = r;
+	upd u; u.mask = 8; u.rst = r;
+	post(u);
+}
+
+void tick()
+{
+	if (!en) return;
+	std::lock_guard<std::mutex> g(mx);
+	if (!en || !have_ref) return;
+	long long t = now_ms();
+	if (t < hold_until) return;
+	double f = cur_f();
+	if (rebase) { rebase = false; ref_f = f; return; }
+	if (fabs(f - ref_f) > 15.0) {
+		// the cursor was moved or the VFO was tuned: another station
+		clear_written_locked();
+		have_ref = false;
+		buf.clear();
+		snr_reset_flag = true;
+	}
+}
+
+void qsy_event()
+{
+	std::lock_guard<std::mutex> g(mx);
+	hold_until = now_ms() + 4000;	// the rig answers with a delay (CAT poll)
+	rebase = true;
+}
+
+void reset_state()
+{
+	std::lock_guard<std::mutex> g(mx);
+	w_call.clear(); w_name.clear(); w_qth.clear(); w_rst.clear();
+	have_ref = false;
+	buf.clear();
+	snr_reset_flag = true;
+}
+
+bool take_snr_reset()
+{
+	std::lock_guard<std::mutex> g(mx);
+	bool r = snr_reset_flag;
+	snr_reset_flag = false;
+	return r;
+}
+
+}

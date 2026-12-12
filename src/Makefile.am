@@ -521,6 +521,7 @@ fldigi_SOURCES += \
 	cw/nanoIO.cxx \
 	cw/Nav.cxx \
 	cw/view_cw.cxx \
+	cw/autofill.cxx \
 	cw/winkeyer.cxx \
 	cw/YAESUkeying.cxx \
 	rtty/fsk.cxx \
@@ -951,6 +952,7 @@ EXTRA_fldigi_SOURCES += \
 	include/utf8file_io.h \
 	include/util.h \
 	include/view_cw.h \
+	include/autofill.h \
 	include/Viewer.h \
 	include/viewpsk.h \
 	include/view_rtty.h \

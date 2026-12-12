@@ -124,7 +124,7 @@ void create_status_group ( int X, int Y, int W, int Hstatus)
 { // status group A
 		status_group_A = new Status_group_A(
 			rightof(Status1), Y,
-			W - rightof(Status1) - bwCounter - bwAfcOnOff - bwSqlOnOff - cbwidth - Wwarn, Hstatus, "");
+			W - rightof(Status1) - bwCounter - 82 - bwAfcOnOff - bwSqlOnOff - cbwidth - Wwarn, Hstatus, "");
 
 			status_group_A->box(FL_FLAT_BOX);
 			Status2 = new Fl_Box(
@@ -319,8 +319,15 @@ void create_status_group ( int X, int Y, int W, int Hstatus)
 		tx_timer->hide();
 }
 
+		btnAutoFill = new Fl_Check_Button(rightof(cws_group), Y, 82, Hstatus, _("Auto-fill"));
+		btnAutoFill->down_box(FL_DOWN_BOX);
+		btnAutoFill->labelsize(FL_NORMAL_SIZE - 1);
+		btnAutoFill->value(progdefaults.CWautofill);
+		btnAutoFill->callback(cb_btnAutoFill);
+		btnAutoFill->tooltip(_("Auto-fill: take call sign, name (name/op/operator), QTH and the outgoing\nRST (from the DeepAI S/N) from the received CW text.\nCleared when the cursor / VFO moves more than 15 Hz."));
+
 		cntTxLevel = new Fl_Counter2(
-			rightof(cws_group), Y,
+			rightof(btnAutoFill), Y,
 			bwCounter, Hstatus, "");
 		cntTxLevel->minimum(-30);
 		cntTxLevel->maximum(0);
