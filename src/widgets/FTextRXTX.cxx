@@ -245,6 +245,31 @@ FTextRX::~FTextRX()
 ///
 /// @return
 ///
+// Long press: holding the left mouse button 1500 ms in the RX or TX text window clears it
+// (the pointer must not move more than a few pixels, so selecting text with the mouse is not affected).
+static const double LONGPRESS_S = 1.5;
+static int lp_mx = 0, lp_my = 0;
+
+static void longpress_cb(void *p)
+{
+	Fl_Widget *w = static_cast<Fl_Widget *>(p);
+	if (Fl::pushed() != w) return;				// button already released
+	int mx, my;
+	Fl::get_mouse(mx, my);
+	if (abs(mx - lp_mx) > 5 || abs(my - lp_my) > 5) return;	// text selection in progress
+	if (FTextRX *r = dynamic_cast<FTextRX *>(w))
+		r->clear();
+	else if (FTextTX *t = dynamic_cast<FTextTX *>(w))
+		t->clear();
+}
+
+static void longpress_start(Fl_Widget *w)
+{
+	Fl::remove_timeout(longpress_cb, w);
+	Fl::get_mouse(lp_mx, lp_my);
+	Fl::add_timeout(LONGPRESS_S, longpress_cb, w);
+}
+
 int FTextRX::handle(int event)
 {
 	static Fl_Cursor cursor;
@@ -259,6 +284,7 @@ int FTextRX::handle(int event)
 			break;
 		switch (Fl::event_button()) {
 		case FL_LEFT_MOUSE:
+			longpress_start(this);
 			if (progdefaults.rxtext_clicks_qso_data) {
 				if (handle_clickable(Fl::event_x() - x(), Fl::event_y() - y()))
 					return 1;
@@ -2042,6 +2068,8 @@ int FTextTX::handle(int event)
 		}
 		return handle_key(Fl::event_key()) ? 1 : FTextEdit::handle(event);
 	case FL_PUSH:
+		if (Fl::event_button() == FL_LEFT_MOUSE)
+			longpress_start(this);
 		if (Fl::event_button() == FL_MIDDLE_MOUSE &&
 		    xy_to_position(Fl::event_x(), Fl::event_y(), CHARACTER_POS) < txpos)
 			return 1; // ignore mouse2 text pastes inside the transmitted text
