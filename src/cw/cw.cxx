@@ -265,6 +265,7 @@ void cw::rx_init()
 {
 	if (dcw) dcw->reset();
 	bf_n = 0; bf_ref = -1; bf_marker = false; bf_holding = false; bf_hold.clear();
+	autofill::take_history_request();
 	deepcw_ui_update();
 	cw_receive_state = RS_IDLE;
 	smpl_ctr = 0;
@@ -1040,11 +1041,13 @@ void cw::deepcw_feed(const double *buf, int len)
 		// the radio was tuned: the old audio comes from another frequency
 		bf_rf = rf; bf_n = 0; bf_ref = bf_prev = f; bf_t = t;
 	} else {
-		if (fabs(f - bf_prev) > 0.5) { bf_prev = f; bf_t = t; }
-		if (fabs(f - bf_ref) > 8.0 && t - bf_t >= 500) {
+		// the history is decoded only after a double click on the waterfall (a single click only moves the cursor)
+		if (autofill::take_history_request()) {
 			bf_ref = f;
 			if (autofill::qsy_recent()) bf_n = 0;	// QSY button: the same station, other tone
 			else replay = true;
+		} else if (fabs(f - bf_prev) > 0.5) {
+			bf_prev = f; bf_t = t;
 		}
 	}
 	for (int i = 0; i < len; i++) {

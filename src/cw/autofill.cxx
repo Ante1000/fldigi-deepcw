@@ -1,6 +1,7 @@
 #include <config.h>
 
 #include <string>
+#include <atomic>
 #include <vector>
 #include <set>
 #include <mutex>
@@ -294,6 +295,10 @@ void qsy_event()
 	hold_until = now_ms() + 4000;	// the rig answers with a delay (CAT poll)
 	rebase = true;
 }
+
+static std::atomic<bool> hist_req(false);
+void history_request() { hist_req = true; }
+bool take_history_request() { return hist_req.exchange(false); }
 
 void new_station()
 {

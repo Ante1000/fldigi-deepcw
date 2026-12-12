@@ -2596,8 +2596,10 @@ int WFdisp::handle(int event)
 			if (eb == FL_LEFT_MOUSE)
 				recenter_spectrum_viewer();
 			if (!(Fl::event_state() & (FL_CTRL | FL_META | FL_ALT | FL_SHIFT))) {
-				if (Fl::event_clicks() == 1)
+				if (Fl::event_clicks() == 1) {
 					note_qrg(true, "\n", "\n");
+					autofill::history_request();	// DeepCW: decode the audio history at this signal
+				}
 				else
 					if (progdefaults.WaterfallClickInsert)
 						wf->insert_text(true);
