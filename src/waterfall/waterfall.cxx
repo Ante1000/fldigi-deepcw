@@ -430,6 +430,16 @@ void WFdisp::makeMarker()
 			for (int i = bw_hi - msize; i <= bw_hi + msize; i++)
 				*(clrM + i + incr) = RGBcursor;
 	}
+
+	// CW: thin (1 screen pixel) cursor line in the middle of the span frame
+	if (mode == MODE_CW) {
+		int half = step / 2;
+		for (int y = 0; y < WFMARKER - 2; y++) {
+			RGB *row = clrM + y * scale_width;
+			for (int i = -half; i < -half + step; i++)
+				*(row + i) = RGBcursor;
+		}
+	}
 }
 
 void WFdisp::makeScale() {
