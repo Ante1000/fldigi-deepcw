@@ -3681,6 +3681,8 @@ static void af_rst_out(const char *v)
 		if (f[i]) { f[i]->value(v); f[i]->redraw(); }
 }
 
+void az_from_country();
+
 // Applies what the auto-fill found (mask: 1 call, 2 name, 4 QTH, 8 outgoing RST). Empty value = reset to default.
 void autofill_ui_apply(int mask, std::string *call, std::string *name, std::string *qth, std::string *rst, std::string *loc)
 {
@@ -3699,7 +3701,7 @@ void autofill_ui_apply(int mask, std::string *call, std::string *name, std::stri
 		}
 		if ((mask & 16) && inpLoc) {
 			inpLoc->value(loc->c_str());
-			if (loc->empty()) { if (inpAZ) inpAZ->value(""); }
+			if (loc->empty()) { az_from_country(); }
 			else inpLoc->do_callback();	// the callback also calculates the azimuth (Az)
 		}
 		if (mask & 8)
@@ -3776,6 +3778,32 @@ void cb_btnTimeOn(Fl_Widget* w, void*)
 	restoreFocus(14);
 }
 
+// Az from the DXCC country centroid (rough); a valid locator in the L field refines it (cb_loc)
+static bool loc_field_valid()
+{
+	if (!inpLoc1) return false;
+	std::string l = inpLoc1->value();
+	if (l.length() < 4) return false;
+	return isalpha((unsigned char)l[0]) && isalpha((unsigned char)l[1]) &&
+		isdigit((unsigned char)l[2]) && isdigit((unsigned char)l[3]);
+}
+
+void az_from_country()
+{
+	if (!inpAZ || !inpCall) return;
+	inpAZ->value("");
+	const struct dxcc* e = dxcc_lookup(inpCall->value());
+	if (!e) return;
+	if (!(progdefaults.autofill_qso_fields || progdefaults.logging != LOG_QSO)) return;
+	double lon, lat, distance, azimuth;
+	if (QRB::locator2longlat(&lon, &lat, progdefaults.myLocator.c_str()) == QRB::QRB_OK &&
+		QRB::qrb(lon, lat, -e->longitude, e->latitude, &distance, &azimuth) == QRB::QRB_OK) {
+		char az[4];
+		snprintf(az, sizeof(az), "%3.0f", azimuth);
+		inpAZ->value(az, sizeof(az) - 1);
+	}
+}
+
 void cb_loc(Fl_Widget* w, void*)
 {
 	Fl_Input2 *inp = (Fl_Input2 *) w;
@@ -3787,7 +3815,7 @@ void cb_loc(Fl_Widget* w, void*)
 	std::string s;
 	s = inp->value();
 
-	if (s.length() < 3) return;
+	if (s.length() < 3) { az_from_country(); return; }
 
 	double lon[2], lat[2], distance, azimuth;
 	size_t len = s.length();
@@ -3918,7 +3946,7 @@ void cb_call(Fl_Widget* w, void*)
 
 	const struct dxcc* e = dxcc_lookup(inpCall->value());
 	if (e) {
-		if (progdefaults.autofill_qso_fields || progdefaults.logging != LOG_QSO) {
+		if ((progdefaults.autofill_qso_fields || progdefaults.logging != LOG_QSO) && !loc_field_valid()) {
 			double lon, lat, distance, azimuth;
 			if (QRB::locator2longlat(&lon, &lat, progdefaults.myLocator.c_str()) == QRB::QRB_OK &&
 				QRB::qrb(lon, lat, -e->longitude, e->latitude, &distance, &azimuth) == QRB::QRB_OK) {
