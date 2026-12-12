@@ -2596,16 +2596,18 @@ int WFdisp::handle(int event)
 			if (eb == FL_LEFT_MOUSE)
 				recenter_spectrum_viewer();
 			if (!(Fl::event_state() & (FL_CTRL | FL_META | FL_ALT | FL_SHIFT))) {
-				if (Fl::event_clicks() == 1) {
-					note_qrg(true, "\n", "\n");
+				if (Fl::event_clicks() == 1)
 					autofill::history_request();	// DeepCW: decode the audio history at this signal
-				}
 				else
 					if (progdefaults.WaterfallClickInsert)
 						wf->insert_text(true);
 			}
-			else if (Fl::event_state() & (FL_META | FL_ALT))
+			else if (Fl::event_state() & (FL_META | FL_ALT)) {
 				find_signal_text();
+				// Alt + double click: insert the QRG note <<date mode @ freq+tone>> into the RX text
+				if (Fl::event_clicks() == 1 && (Fl::event_state() & FL_ALT))
+					note_qrg(true, "\n", "\n");
+			}
 			break;
 		}
 		break;
