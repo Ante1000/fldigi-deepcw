@@ -309,7 +309,6 @@ cw::~cw() {
 	if (bitfilter) delete bitfilter;
 	if (trackingfilter) delete trackingfilter;
 	if (dcw) delete dcw;
-	if (dcw2) delete dcw2;
 	stop_cwio_thread();
 #if USE_LIBGPIOD
 	stop_gpio_thread();
@@ -323,8 +322,6 @@ cw::cw() : modem()
 {
 	dcw = 0;
 	dcw_tried = false;
-	dcw2 = 0;
-	dcw2_tried = false;
 	cap |= CAP_BW;
 
 	mode = MODE_CW;
@@ -984,8 +981,6 @@ void cw::deepcw_diag(const double *buf, int len)
 	}
 }
 
-static long af_cm = 0, af_c2n = 0;	// characters of the main / narrow decoder (auto-fill source choice)
-
 void cw::deepcw_feed(const double *buf, int len)
 {
 	// band-limit around the cursor (user setting, bottom bar "BW")
@@ -996,40 +991,11 @@ void cw::deepcw_feed(const double *buf, int len)
 	dcw->set_noise_scale(progdefaults.CWdeepnoise);
 	dcw->process(buf, len, samplerate, frequency, bw);
 	deepcw_diag(buf, len);
-	// auto-fill: text of the station exactly at the cursor (+-15 Hz), decoded by a second narrow instance
-	bool narrow = false;
-	if (progdefaults.CWautofill) {
-		if (!dcw2 && !dcw2_tried) {
-			dcw2_tried = true;
-			std::string model, json, runtime, err;
-			if (deepcw_locate(model, json, runtime)) {
-				dcw2 = new deepcw::engine;
-				if (!dcw2->load(model, json, runtime, err)) { delete dcw2; dcw2 = 0; }
-			}
-		}
-		if (dcw2 && dcw2->loaded()) {
-			// fall back to the main decoder text when the narrow one hears much less (fast keying is wider
-			// than the narrow filter): compare the characters of both over ~10 s
-			static long cs = 0;
-			cs += len;
-			if (cs > samplerate * 10) { cs = 0; af_cm /= 2; af_c2n /= 2; }
-			narrow = !(af_cm >= 15 && af_c2n * 3 < af_cm);
-			dcw2->set_delay(progdefaults.CWdeepdelay);
-			dcw2->set_noise_scale(progdefaults.CWdeepnoise);
-			dcw2->process(buf, len, samplerate, frequency, autofill::FILTER_BW);
-			std::string t2;
-			if (dcw2->get_text(t2)) {
-				af_c2n += t2.length();
-				if (narrow) for (size_t n = 0; n < t2.length(); n++) autofill::rx_char(t2[n]);
-			}
-		}
-	}
 	std::string txt;
 	if (dcw->get_text(txt))
 		for (size_t n = 0; n < txt.length(); n++) {
 			put_rx_char(txt[n], FTextBase::RECV);
-			af_cm++;
-			if (!narrow) autofill::rx_char(txt[n]);
+			autofill::rx_char(txt[n]);
 		}
 }
 
@@ -1069,17 +1035,19 @@ int cw::rx_process(const double *buf, int len)
 		double snr = dcw->snr_db();
 		double dm = snr * (100.0 / 30.0);
 		display_metric(dm < 0 ? 0 : (dm > 100 ? 100 : dm));
-		if (autofill::take_snr_reset()) { dcw->snr_reset(); if (dcw2 && dcw2->loaded()) dcw2->reset(); }
+		if (autofill::take_snr_reset()) dcw->snr_reset();
 		if (sec) {
 			double s500 = 0, win = 0;
 			bool ok = dcw->snr500(s500, win);
 			char b[96];
 			if (ok) {
 				autofill::snr_update(s500);
-				snprintf(b, sizeof(b), "%s   S/N %.0f dB (500 Hz, %.0f s)",
-					autofill::s_text(s500).c_str(), s500, win);
-			} else
-				snprintf(b, sizeof(b), "S-   S/N ...  (3 s)");
+				snprintf(b, sizeof(b), "S/N %.0f dB (500 Hz, %.0f s)", s500, win);
+				put_Sn(autofill::s_text(s500).c_str());
+			} else {
+				snprintf(b, sizeof(b), "S/N ...  (3 s)");
+				put_Sn("S-");
+			}
 			put_Status2("DeepAI");
 			put_status(b);
 		}

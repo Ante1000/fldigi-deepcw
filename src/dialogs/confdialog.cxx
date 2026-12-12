@@ -3095,11 +3095,22 @@ Fl_Check_Button *btnCWdeepcw=(Fl_Check_Button *)0;
 static void cb_btnCWdeepcw(Fl_Check_Button* o, void*) {
   progdefaults.CWdeepcw = o->value();
 progdefaults.changed = true;
+  if (cntCWsmeterCal) {
+    if (o->value()) cntCWsmeterCal->activate();
+    else cntCWsmeterCal->deactivate();
+  }
   if (btn_show_embedded_CW_controls) {
     if (o->value()) btn_show_embedded_CW_controls->deactivate();
     else btn_show_embedded_CW_controls->activate();
   }
   deepcw_ui_apply();
+}
+
+Fl_Counter2 *cntCWsmeterCal=(Fl_Counter2 *)0;
+
+static void cb_cntCWsmeterCal(Fl_Counter2* o, void*) {
+  progdefaults.CWsmeterCal = o->value();
+  progdefaults.changed = true;
 }
 
 Fl_Check_Button *btnCWmfilt=(Fl_Check_Button *)0;
@@ -12197,6 +12208,18 @@ Fl_Double_Window* ConfigureDialog() {
           btnCWdeepcw->callback((Fl_Callback*)cb_btnCWdeepcw);
           o->value(progdefaults.CWdeepcw);
         } // Fl_Check_Button* btnCWdeepcw
+        { Fl_Counter2* o = cntCWsmeterCal = new Fl_Counter2(330, 50, 80, 22, _("S-meter calibration (dB)"));
+          cntCWsmeterCal->tooltip(_("DeepAI: correction in dB added to the S/N (500 Hz) before it is converted to S units and to the outgoing RST report"));
+          cntCWsmeterCal->type(1);
+          cntCWsmeterCal->minimum(-30);
+          cntCWsmeterCal->maximum(30);
+          cntCWsmeterCal->step(0.5);
+          cntCWsmeterCal->lstep(2);
+          cntCWsmeterCal->value(progdefaults.CWsmeterCal);
+          cntCWsmeterCal->align(Fl_Align(FL_ALIGN_RIGHT));
+          cntCWsmeterCal->callback((Fl_Callback*)cb_cntCWsmeterCal);
+          if (!progdefaults.CWdeepcw) o->deactivate();
+        } // Fl_Counter2* cntCWsmeterCal
         { Fl_Check_Button* o = btnCWrcvTrack = new Fl_Check_Button(233, 108, 80, 20, gettext("Track WPM"));
           btnCWrcvTrack->tooltip(gettext("Automatic Rx speed tracking"));
           btnCWrcvTrack->down_box(FL_DOWN_BOX);

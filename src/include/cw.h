@@ -109,8 +109,6 @@ protected:
 
 	deepcw::engine	*dcw;			// DeepCW neural decoder (optional)
 	bool		dcw_tried;
-	deepcw::engine	*dcw2;			// second, narrow (+-15 Hz) instance: text for the auto-fill only
-	bool		dcw2_tried;
 	bool		deepcw_active();
 	void		deepcw_feed(const double *buf, int len);
 	void		deepcw_diag(const double *buf, int len);

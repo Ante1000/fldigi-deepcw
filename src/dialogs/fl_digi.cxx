@@ -3630,6 +3630,18 @@ Fl_Input2* log_fields[] = {
 }
 
 Fl_Check_Button *btnAutoFill = (Fl_Check_Button *)0;
+Fl_Box *SnBox = (Fl_Box *)0;
+
+static void set_sn_label(std::string *t)
+{
+	if (SnBox) { SnBox->copy_label(t->c_str()); SnBox->redraw(); }
+	delete t;
+}
+
+void put_Sn(const char *txt)
+{
+	REQ(&set_sn_label, new std::string(txt));
+}
 
 void set_default_op()
 {

@@ -67,8 +67,9 @@ void show_sizes()
 // compared to the old full-width bar. The remaining width is left empty.
 class Status_group_A : public Fl_Group {
 public:
+	bool deep;
 	int left_w;	// width of the left part (Status2 / the DeepAI counters) in front of the signal bar
-	Status_group_A(int X, int Y, int W, int H, const char *l = 0) : Fl_Group(X, Y, W, H, l), left_w(112) {}
+	Status_group_A(int X, int Y, int W, int H, const char *l = 0) : Fl_Group(X, Y, W, H, l), deep(false), left_w(112) {}
 	void layout_svu() {
 		if (!svu || !Status2) return;
 		int left = x() + left_w;
@@ -79,6 +80,14 @@ public:
 		if (sw < 40) sw = avail < 40 ? avail : 40;
 		if (sw < 1) sw = 1;
 		svu->resize(left, svu->y(), sw, svu->h());
+		// S-unit report at the left end of the signal bar (DeepAI mode)
+		int off = (deep && SnBox && sw > 90) ? 64 : 0;
+		if (SnBox) {
+			SnBox->resize(left, svu->y(), off, svu->h());
+			if (off) SnBox->show(); else SnBox->hide();
+		}
+		if (VuMeter) VuMeter->resize(left + off, svu->y(), sw - off - 2, svu->h());
+		if (StatusBar) StatusBar->resize(left + off, svu->y(), sw - off - 2, svu->h());
 	}
 	void resize(int X, int Y, int W, int H) {
 		Fl_Group::resize(X, Y, W, H);
@@ -92,6 +101,7 @@ void status_group_A_left(int w)
 	Status_group_A *g = static_cast<Status_group_A *>(status_group_A);
 	if (!g) return;
 	g->left_w = w;
+	g->deep = (w > 112);
 	if (Status2) Status2->size(w < 112 ? w : 112, Status2->h());
 	g->layout_svu();
 	g->redraw();
@@ -170,6 +180,14 @@ void create_status_group ( int X, int Y, int W, int Hstatus)
 				VuMeter->callback((Fl_Callback *)VuMeter_cb);
 				VuMeter->when(FL_WHEN_RELEASE_ALWAYS);
 				VuMeter->tooltip(_("Left click to toggle Status Bar"));
+
+				SnBox = new Fl_Box(svu->x(), svu->y(), 64, svu->h(), "");
+				SnBox->box(FL_DOWN_BOX);
+				SnBox->color(FL_BACKGROUND2_COLOR);
+				SnBox->labelfont(FL_HELVETICA_BOLD);
+				SnBox->align(FL_ALIGN_CENTER | FL_ALIGN_INSIDE);
+				SnBox->tooltip(_("S-meter report from the DeepAI S/N (500 Hz)"));
+				SnBox->hide();
 
 				svufill = new Fl_Box(rightof(VuMeter), svu->y(), 2, svu->h(), "");
 				svufill->box(FL_FLAT_BOX);
