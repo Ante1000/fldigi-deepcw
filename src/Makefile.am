@@ -522,6 +522,7 @@ fldigi_SOURCES += \
 	cw/Nav.cxx \
 	cw/view_cw.cxx \
 	cw/autofill.cxx \
+	cw/callid.cxx \
 	cw/spacefix.cxx \
 	cw/winkeyer.cxx \
 	cw/YAESUkeying.cxx \
@@ -954,6 +955,7 @@ EXTRA_fldigi_SOURCES += \
 	include/util.h \
 	include/view_cw.h \
 	include/autofill.h \
+	include/callid.h \
 	include/spacefix.h \
 	include/Viewer.h \
 	include/viewpsk.h \
