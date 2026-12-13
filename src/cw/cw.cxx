@@ -58,6 +58,7 @@
 
 #include "cw.h"
 #include "autofill.h"
+#include "spacefix.h"
 #include "misc.h"
 #include "configuration.h"
 #include "confdialog.h"
@@ -1070,6 +1071,7 @@ void cw::deepcw_feed(const double *buf, int len)
 		for (size_t i = 0; i < bf_hold.size(); i++) if (!isspace((unsigned char)bf_hold[i])) cnt++;
 		if (cnt >= 6) {
 			bf_holding = false;
+			{ std::string held = spacefix::flush(); for (size_t q = 0; q < held.size(); q++) { put_rx_char(held[q], FTextBase::RECV); autofill::rx_char(held[q]); } }
 			static const char mk[] = "\n[hist] ";
 			for (const char *p = mk; *p; p++) put_rx_char(*p, FTextBase::CTRL);
 			bf_marker = false;
@@ -1083,7 +1085,9 @@ void cw::deepcw_feed(const double *buf, int len)
 		} else
 			got = false;
 	}
-	if (got)
+	if (!got) txt.clear();
+	txt = spacefix::process(txt);		// "AI spacing corr." (pass-through when it is off)
+	if (!txt.empty())
 		for (size_t n = 0; n < txt.length(); n++) {
 			put_rx_char(txt[n], FTextBase::RECV);
 			autofill::rx_char(txt[n]);

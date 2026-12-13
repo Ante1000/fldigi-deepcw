@@ -118,6 +118,7 @@ extern Fl_Scroll       *wefax_pic_rx_scroll;
 #include "fileselect.h"
 
 #include "autofill.h"
+#include "spacefix.h"
 #include "smeter.h"
 #include "pwrmeter.h"
 
@@ -3630,6 +3631,7 @@ Fl_Input2* log_fields[] = {
 }
 
 Fl_Check_Button *btnAutoFill = (Fl_Check_Button *)0;
+Fl_Check_Button *btnSpaceFix = (Fl_Check_Button *)0;
 Fl_Box *SnBox = (Fl_Box *)0;
 
 static void set_sn_label(std::string *t)
@@ -3715,6 +3717,14 @@ void cb_btnAutoFill(Fl_Widget *w, void *)
 	progdefaults.CWautofill = ((Fl_Check_Button *)w)->value();
 	progdefaults.changed = true;
 	autofill::enable(progdefaults.CWautofill);
+	restoreFocus();
+}
+
+void cb_btnSpaceFix(Fl_Widget *w, void *)
+{
+	progdefaults.CWspacefix = ((Fl_Check_Button *)w)->value();
+	progdefaults.changed = true;
+	spacefix::enable(progdefaults.CWspacefix);
 	restoreFocus();
 }
 
@@ -9285,6 +9295,7 @@ void create_fl_digi_main(int argc, char** argv)
 	set_default_op();
 	update_region_fields();
 	if (btnAutoFill) autofill::enable(progdefaults.CWautofill);
+	spacefix::enable(progdefaults.CWspacefix);
 
 #if defined(__WOE32__)
 #  ifndef IDI_ICON
@@ -9423,6 +9434,7 @@ static void deepcw_ui_set_mode(trx_mode id)
 		status_group_A->resize(status_group_A->x(), status_group_A->y(), status_group_A->w() + d, status_group_A->h());
 		cws_group->resize(cws_group->x(), cws_group->y(), cws_group->w() + d, cws_group->h());
 		btnAutoFill->position(btnAutoFill->x() + d, btnAutoFill->y());
+		if (btnSpaceFix) btnSpaceFix->position(btnSpaceFix->x() + d, btnSpaceFix->y());
 		cntTxLevel->position(cntTxLevel->x() + d, cntTxLevel->y());
 		Fl_Widget *wg = WARNstatus->parent()->parent();
 		wg->position(wg->x() + d, wg->y());

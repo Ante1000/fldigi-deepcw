@@ -602,6 +602,9 @@
         ELEM_(bool, CWautofill, "CWAUTOFILL",                                           \
               "Auto-fill call, name, QTH and outgoing RST from the received CW text",     \
               false)                                                                    \
+        ELEM_(bool, CWspacefix, "CWSPACEFIX",                                           \
+              "AI spacing correction of the DeepCW text (join / split words)",          \
+              false)                                                                    \
         ELEM_(double, CWsmeterCal, "CWSMETERCAL0",                                       \
               "S-meter calibration of the DeepAI S/N report (dB added before S units)",   \
               0.0)                                                                      \

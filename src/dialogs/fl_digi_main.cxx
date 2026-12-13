@@ -146,7 +146,7 @@ void create_status_group ( int X, int Y, int W, int Hstatus)
 { // status group A
 		status_group_A = new Status_group_A(
 			rightof(Status1), Y,
-			W - rightof(Status1) - bwCounter - 86 - bwAfcOnOff - bwSqlOnOff - cbwidth - Wwarn, Hstatus, "");
+			W - rightof(Status1) - bwCounter - 86 - 118 - bwAfcOnOff - bwSqlOnOff - cbwidth - Wwarn, Hstatus, "");
 
 			status_group_A->box(FL_FLAT_BOX);
 			Status2 = new Fl_Box(
@@ -356,8 +356,15 @@ void create_status_group ( int X, int Y, int W, int Hstatus)
 		btnAutoFill->callback(cb_btnAutoFill);
 		btnAutoFill->tooltip(_("Auto-fill: take call sign, name (name/op/operator), QTH and the outgoing\nRST (from the DeepAI S/N) from the received CW text.\nCleared when the cursor / VFO moves more than 15 Hz."));
 
+		btnSpaceFix = new Fl_Check_Button(rightof(btnAutoFill), Y, 118, Hstatus, _("AI spacing corr."));
+		btnSpaceFix->down_box(FL_DOWN_BOX);
+		btnSpaceFix->labelsize(FL_NORMAL_SIZE);
+		btnSpaceFix->value(progdefaults.CWspacefix);
+		btnSpaceFix->callback(cb_btnSpaceFix);
+		btnSpaceFix->tooltip(_("AI spacing correction of the DeepAI text: joins words that were split (C Q, DL 8E)\nand splits glued words (CQRFES11DE, DEF6ABC) when the pieces are\ncall signs, reports or CW abbreviations. Other text is left untouched."));
+
 		cntTxLevel = new Fl_Counter2(
-			rightof(btnAutoFill), Y,
+			rightof(btnSpaceFix), Y,
 			bwCounter, Hstatus, "");
 		cntTxLevel->minimum(-30);
 		cntTxLevel->maximum(0);

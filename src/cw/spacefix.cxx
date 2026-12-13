@@ -1,0 +1,272 @@
+// AI spacing correction, see spacefix.h
+#include <config.h>
+#include "spacefix.h"
+#include <cctype>
+#include <chrono>
+#include <deque>
+#include <set>
+#include <string>
+#include <vector>
+#include <cstring>
+
+namespace spacefix {
+
+namespace {
+
+// ---- vocabulary ----------------------------------------------------------------------------------------------
+// CW abbreviations and procedural words (2+ characters). The first group is "strong": it may be split off a glued word.
+const char *const STRONG[] = {
+	"CQ", "DE", "TEST", "TU", "PSE", "PLS", "TNX", "TKS", "QSL", "QTH", "QRZ", "QRM", "QRN", "QRP", "QSB", "QSO", "QSY",
+	"RST", "UR", "OP", "NAME", "AGN", "HW", "HPE", "CUAGN", "CUL", "GL", "GM", "GA", "GE", "GN", "KN", "BK", "SK", "ES",
+	"FB", "VY", "73", "88", "CPY", "HR", "RIG", "ANT", "PWR", "WX", "TEMP", "5NN", "OM", "YL", "XYL", "DX", "QRL", "QRS",
+	"QRQ", "QRT", "QRX", "QRV", "QRU", "QSX", "QSO", "RPT", "FM", "FER", "WID", "WKD", "WKG", "SRI", "HI", "HVY", 0
+};
+// other abbreviations from the CW list: known words, but not split off other words
+const char *const WORDS[] = {
+	"ABT", "ADR", "ANR", "ARND", "BCI", "BCNU", "BN", "BTR", "BTU", "BUG", "BURO", "B4", "CBA", "CFM", "CK", "CL", "CLG",
+	"CONDX", "COS", "CS", "CTL", "CUD", "CUZ", "CW", "CX", "DN", "DR", "ENUF", "FREQ", "FWD", "GG", "GND", "GUD", "GX",
+	"HEE", "HV", "II", "IMP", "LID", "MH", "MILS", "MNI", "MSG", "NIL", "NR", "NW", "NX", "OB", "OC", "OK", "OT", "OTC",
+	"PX", "RCVR", "RFI", "RPRT", "RTTY", "RX", "SAE", "SASE", "SED", "SEZ", "SFR", "SIG", "SIGS", "SKED", "SN", "SNR",
+	"SSB", "STN", "TFC", "TMW", "TRE", "TVI", "TX", "TXRX", "TXT", "UFB", "URS", "VX", "WA", "WB", "WDS", "WL", "WUD",
+	"XCVR", "XMTR", "YR", "ZX", "33", "44", "55", "72", "77", "99", "AR", "AS", "SIGN", 0
+};
+
+std::set<std::string> &strong_set() { static std::set<std::string> s; if (s.empty()) for (const char *const *p = STRONG; *p; p++) s.insert(*p); return s; }
+std::set<std::string> &word_set()   { static std::set<std::string> s; if (s.empty()) for (const char *const *p = WORDS; *p; p++) s.insert(*p); return s; }
+
+bool is_alpha(char c) { return c >= 'A' && c <= 'Z'; }
+bool is_digit(char c) { return c >= '0' && c <= '9'; }
+bool is_alnum(char c) { return is_alpha(c) || is_digit(c); }
+
+// base call sign: [prefix: 1-2 letters, or digit+letter, or letter+digit] digit [1-4 letters], e.g. DL8E, F4VTS, 4U1UN, W1AW, SP9ABC
+bool base_call(const std::string &s)
+{
+	size_t n = s.size();
+	if (n < 3 || n > 7) return false;
+	for (size_t i = 0; i < n; i++) if (!is_alnum(s[i])) return false;
+	// find the digit that ends the prefix: the last digit that is followed only by letters (1..4)
+	size_t d = n;
+	for (size_t i = 0; i < n; i++) if (is_digit(s[i])) d = i;		// last digit
+	if (d == n) return false;
+	size_t suffix = n - d - 1;
+	if (suffix < 1 || suffix > 4) return false;
+	for (size_t i = d + 1; i < n; i++) if (!is_alpha(s[i])) return false;
+	// prefix: 1..3 chars before the last digit, containing at least one letter
+	size_t pre = d;
+	if (pre < 1 || pre > 3) return false;
+	bool letter = false;
+	for (size_t i = 0; i < pre; i++) if (is_alpha(s[i])) letter = true;
+	if (!letter) return false;
+	// the first character of a prefix like "4U" / "9A" may be a digit, then a letter must follow
+	if (is_digit(s[0]) && !(pre >= 2 && is_alpha(s[1]))) return false;
+	if (pre == 3 && !(is_digit(s[0]) || is_digit(s[1]) ) ) return false;	// 3 letters in front are not a prefix
+	return true;
+}
+
+}	// namespace
+
+bool is_callsign(const std::string &s)
+{
+	size_t slash = s.find('/');
+	if (slash == std::string::npos) return base_call(s);
+	// CALL/SUFFIX (P, M, MM, A, QRP, 0-9) or PREFIX/CALL
+	std::string a = s.substr(0, slash), b = s.substr(slash + 1);
+	if (a.empty() || b.empty() || b.find('/') != std::string::npos) return false;
+	if (base_call(a)) {
+		if (b == "P" || b == "M" || b == "MM" || b == "A" || b == "QRP" || (b.size() == 1 && is_digit(b[0]))) return true;
+		return base_call(b);
+	}
+	if (base_call(b)) return a.size() >= 1 && a.size() <= 3;
+	return false;
+}
+
+namespace {
+
+bool is_report(const std::string &s)
+{
+	if (s.size() != 3) return false;
+	return s[0] >= '1' && s[0] <= '5' && ((s[1] >= '1' && s[1] <= '9') || s[1] == 'N') && ((s[2] >= '1' && s[2] <= '9') || s[2] == 'N');
+}
+bool is_strong(const std::string &s) { return strong_set().count(s) != 0; }
+bool is_dictword(const std::string &s) { return is_strong(s) || word_set().count(s) != 0 || s == "K" || s == "R" || s == "N"; }
+// token that needs no correction
+bool is_known(const std::string &s) { return is_dictword(s) || is_report(s) || is_callsign(s); }
+// token accepted as a part of a split
+bool is_part(const std::string &s) { return s.size() >= 2 && (is_strong(s) || is_report(s) || is_callsign(s)); }
+
+// ---- rules ---------------------------------------------------------------------------------------------------
+const size_t MAXLEN = 16;
+
+// returns true if p0/p1 were joined into p0
+bool try_join(std::string &p0, const std::string &p1)
+{
+	if (p0.empty() || p1.empty() || p0.size() + p1.size() > MAXLEN) return false;
+	// the slash always glues
+	if ((p0[p0.size()-1] == '/' && is_alnum(p1[0])) || (p1[0] == '/' && is_alnum(p0[p0.size()-1]))) {
+		p0 += p1;
+		return true;
+	}
+	std::string j = p0 + p1;
+	if (is_report(j) && p0.size() == 1 && is_digit(p0[0])) { p0 = j; return true; }
+	if (p0.size() > 4 || p1.size() > 5) return false;
+	if (is_known(p0) || is_known(p1)) return false;
+	if (is_callsign(j) || is_strong(j)) { p0 = j; return true; }
+	return false;
+}
+
+// splits a glued token; returns the parts (empty if nothing to do)
+std::vector<std::string> try_split(const std::string &t)
+{
+	std::vector<std::string> out;
+	size_t n = t.size();
+	if (n < 4 || n > MAXLEN || is_known(t)) return out;
+	for (size_t i = 0; i < n; i++) if (!is_alnum(t[i]) && t[i] != '/') return out;
+	// CQ ... DE glued around something unknown: CQRFES11DE -> CQ RFES11 DE
+	if (n >= 7 && t.compare(0, 2, "CQ") == 0 && t.compare(n - 2, 2, "DE") == 0) {
+		std::string mid = t.substr(2, n - 4);
+		if (mid.size() >= 2) { out.push_back("CQ"); out.push_back(mid); out.push_back("DE"); return out; }
+	}
+	// two known parts
+	for (size_t i = 2; i + 2 <= n; i++) {
+		std::string a = t.substr(0, i), b = t.substr(i);
+		// normal CW gluing: VY73, TU73, RST599, UR599
+		if (b == "73" || b == "88" || ((a == "RST" || a == "UR") && is_report(b))) continue;
+		if (is_part(a) && is_part(b)) { out.push_back(a); out.push_back(b); return out; }
+	}
+	// three known parts (e.g. CQDEDL8E would be CQ DE DL8E)
+	for (size_t i = 2; i + 4 <= n; i++) {
+		std::string a = t.substr(0, i);
+		if (!is_part(a)) continue;
+		for (size_t j = i + 2; j + 2 <= n; j++) {
+			std::string b = t.substr(i, j - i), c = t.substr(j);
+			if (c == "73" || c == "88") continue;
+			if (is_part(b) && is_part(c)) { out.push_back(a); out.push_back(b); out.push_back(c); return out; }
+		}
+	}
+	return out;
+}
+
+// ---- state ---------------------------------------------------------------------------------------------------
+bool g_on = false;
+std::string g_cur;				// word being received
+std::deque<std::string> g_pend;		// completed words that may still be corrected
+std::deque<char> g_recent;			// history of "was changed" for the last tokens (control condition)
+int g_suspend = 0;				// tokens left without corrections
+std::chrono::steady_clock::time_point g_last;
+bool g_have_last = false;
+
+long long now_ms() { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+
+void note(bool changed)
+{
+	g_recent.push_back(changed ? 1 : 0);
+	if (g_recent.size() > 20) g_recent.pop_front();
+	int c = 0;
+	for (size_t i = 0; i < g_recent.size(); i++) c += g_recent[i];
+	// control condition: if the corrector changes many tokens in a row the text is probably not CW text we understand
+	if (g_recent.size() >= 12 && c >= 8) { g_suspend = 12; g_recent.clear(); }
+}
+
+// emits the first pending word (after corrections) into out
+void emit_front(std::string &out)
+{
+	std::string w = g_pend.front();
+	g_pend.pop_front();
+	out += w;
+	out += ' ';
+}
+
+// applies the rules to the front of the queue; emits words that are final
+void run_rules(std::string &out, bool flush)
+{
+	while (!g_pend.empty()) {
+		if (g_suspend > 0) { g_suspend--; emit_front(out); continue; }
+		if (g_pend.size() >= 2) {
+			std::string j = g_pend[0];
+			if (try_join(j, g_pend[1])) {
+				g_pend.pop_front();
+				g_pend[0] = j;
+				note(true);
+				continue;		// the joined word may join again / may be split
+			}
+		}
+		std::vector<std::string> parts = try_split(g_pend[0]);
+		if (!parts.empty()) {
+			g_pend.pop_front();
+			// the parts are final (they are emitted without further joining)
+			for (size_t i = 0; i < parts.size(); i++) { out += parts[i]; out += ' '; }
+			note(true);
+			continue;
+		}
+		if (g_pend.size() >= 2 || flush) { note(false); emit_front(out); continue; }
+		break;
+	}
+}
+
+void complete_word()
+{
+	if (!g_cur.empty()) { g_pend.push_back(g_cur); g_cur.clear(); }
+}
+
+}	// namespace
+
+void enable(bool on) { g_on = on; if (!on) reset(); }
+bool enabled() { return g_on; }
+void reset() { g_cur.clear(); g_pend.clear(); g_recent.clear(); g_suspend = 0; g_have_last = false; }
+
+std::string process(const std::string &in)
+{
+	if (!g_on) {
+		if (g_cur.empty() && g_pend.empty()) return in;
+		// switched off while words were held back: release them first
+		std::string out;
+		complete_word();
+		run_rules(out, true);
+		reset();
+		return out + in;
+	}
+	std::string out;
+	for (size_t i = 0; i < in.size(); i++) {
+		char c = in[i];
+		if (c == ' ' || c == '\t') { complete_word(); }
+		else if (c == '\n' || c == '\r') {
+			complete_word();
+			run_rules(out, true);
+			out += c;
+		} else
+			g_cur += c;
+	}
+	if (!in.empty()) { g_last = std::chrono::steady_clock::now(); g_have_last = true; }
+	run_rules(out, false);
+	// idle: show the words that are held back
+	if (in.empty() && g_have_last && (!g_cur.empty() || !g_pend.empty()) &&
+	    std::chrono::steady_clock::now() - g_last > std::chrono::milliseconds(2000)) {
+		complete_word();
+		run_rules(out, true);
+		g_have_last = false;
+	}
+	return out;
+}
+
+std::string flush()
+{
+	std::string out;
+	complete_word();
+	run_rules(out, true);
+	return out;
+}
+
+std::string fix_text(const std::string &in)
+{
+	bool was = g_on;
+	std::string saved_cur = g_cur; std::deque<std::string> saved_pend = g_pend;
+	g_on = true; reset();
+	std::string out = process(in);
+	complete_word();
+	run_rules(out, true);
+	g_cur = saved_cur; g_pend = saved_pend; g_on = was;
+	while (!out.empty() && out[out.size()-1] == ' ') out.erase(out.size()-1);
+	return out;
+}
+
+}	// namespace spacefix
