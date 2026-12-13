@@ -485,8 +485,8 @@ void FTextRX::clear(void)
 	static_cast<MVScrollbar*>(mVScrollBar)->clear();
 }
 
-// AI spacing corr.: re-corrects the tail of the received text (from retro_anchor to the end), keeping the last 3 words
-// as the start of the next window. The window never crosses notes (<<...>>) or [hist] markers.
+// AI spacing corr.: re-corrects the received text since the cursor / VFO was last moved (retro_anchor, at most 600 characters).
+// The window never crosses notes (<<...>>) or [hist] markers.
 void FTextRX::retro(const std::string &call)
 {
 	if (!progdefaults.CWspacefix) return;
@@ -539,20 +539,13 @@ void FTextRX::retro(const std::string &call)
 		insert_position(tbuf->length());
 		for (size_t i = 0; i < cor.size(); i++) add((unsigned int)(unsigned char)cor[i], RECV);
 	}
-	// the next window starts 3 words before the end
-	int L = tbuf->length();
-	int from = L > 400 ? L - 400 : 0;
-	char *t = tbuf->text_range(from, L);
-	std::string u = t ? t : "";
-	free(t);
-	int i = (int)u.size(), words = 0, pos = 0;
-	while (i > 0) {
-		while (i > 0 && (u[i-1] == ' ' || u[i-1] == '\n')) i--;
-		if (i == 0) break;
-		while (i > 0 && u[i-1] != ' ' && u[i-1] != '\n') i--;
-		if (++words == 3) { pos = i; break; }
-	}
-	retro_anchor = from + pos;
+	// the window start (retro_anchor) stays where the cursor / VFO was last moved
+}
+
+// the cursor or the VFO was moved: the text from here on belongs to another station
+void FTextRX::retro_mark(void)
+{
+	retro_anchor = tbuf->length();
 }
 
 void FTextRX::query_clear(void)

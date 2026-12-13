@@ -1037,6 +1037,12 @@ void cw::deepcw_feed(const double *buf, int len)
 	long rf = wf ? (long)wf->rfcarrier() : 0;
 	long long t = bf_now_ms();
 	bool replay = false;
+	{	// AI spacing corr.: the cursor / VFO was moved by more than 15 Hz -> the text from here on is another station
+		static double mk_f = -1e9;
+		double tot = f + (double)rf;
+		if (mk_f < -1e8 || autofill::qsy_recent()) mk_f = tot;	// QSY button: the same station
+		else if (fabs(tot - mk_f) > autofill::HZ) { mk_f = tot; REQ(rx_retro_mark); }
+	}
 	if (bf_ref < 0) { bf_ref = bf_prev = f; bf_rf = rf; bf_t = t; }
 	if (rf != bf_rf) {
 		// the radio was tuned: the old audio comes from another frequency

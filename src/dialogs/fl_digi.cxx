@@ -3687,6 +3687,11 @@ void az_from_country();
 
 // Applies what the auto-fill found (mask: 1 call, 2 name, 4 QTH, 8 outgoing RST). Empty value = reset to default.
 // AI spacing corr.: re-correct the tail of the RX text (call = confirmed call sign or empty)
+void rx_retro_mark()
+{
+	if (ReceiveText) ReceiveText->retro_mark();
+}
+
 void rx_retro(std::string *call)
 {
 	if (ReceiveText) ReceiveText->retro(*call);
@@ -3733,6 +3738,11 @@ void cb_btnSpaceFix(Fl_Widget *w, void *)
 	progdefaults.CWspacefix = ((Fl_Check_Button *)w)->value();
 	progdefaults.changed = true;
 	spacefix::enable(progdefaults.CWspacefix);
+	// switched on: correct the last fragment (since the cursor / VFO was last moved) right away
+	if (progdefaults.CWspacefix && ReceiveText) {
+		std::string c = inpCall ? inpCall->value() : "";
+		ReceiveText->retro(c);
+	}
 	restoreFocus();
 }
 
