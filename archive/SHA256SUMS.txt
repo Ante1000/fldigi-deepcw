@@ -1,0 +1,2 @@
+be2e4fc8614797c03f871e2fe2608db86907c20a2071689bd707494254734048  Fldigi-4.2.13-DeepCW-setup_dfb8df5.exe
+31f35eeff4e574987bbae52e013e9fd0274ad17b9b3dba757934b6c922ffd933  fldigi-deepcw-source_dfb8df5.tar.gz
