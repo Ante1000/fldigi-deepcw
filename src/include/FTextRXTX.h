@@ -61,6 +61,7 @@ public:
 	void		mark(FTextBase::TEXT_ATTR attr = CLICK_START);
 	void		clear(void);
 	void		query_clear(void);
+	void		mark_calls(void);	// call signs in dark blue bold
 	void		retro_mark(void);	// start of the window: the cursor / VFO was moved
 	void		retro(const std::string &call);	// AI spacing corr.: corrects the tail of the received text
 

@@ -356,12 +356,12 @@ void create_status_group ( int X, int Y, int W, int Hstatus)
 		btnAutoFill->callback(cb_btnAutoFill);
 		btnAutoFill->tooltip(_("Auto-fill: take call sign, name (name/op/operator), QTH and the outgoing\nRST (from the DeepAI S/N) from the received CW text.\nCleared when the cursor / VFO moves more than 15 Hz."));
 
-		btnSpaceFix = new Fl_Check_Button(rightof(btnAutoFill), Y, 118, Hstatus, _("AI spacing corr."));
+		btnSpaceFix = new Fl_Check_Button(rightof(btnAutoFill), Y, 118, Hstatus, _("AI text corr."));
 		btnSpaceFix->down_box(FL_DOWN_BOX);
 		btnSpaceFix->labelsize(FL_NORMAL_SIZE);
 		btnSpaceFix->value(progdefaults.CWspacefix);
 		btnSpaceFix->callback(cb_btnSpaceFix);
-		btnSpaceFix->tooltip(_("AI spacing correction of the DeepAI text: joins words that were split (C Q, DL 8E)\nand splits glued words (CQRFES11DE, DEF6ABC) when the pieces are\ncall signs, reports or CW abbreviations. Other text is left untouched."));
+		btnSpaceFix->tooltip(_("AI text correction of the DeepAI text:\n- joins split words (C Q, DL 8E) and splits glued ones (CQRFES11DE, DEF6ABC)\n  when the pieces are call signs, reports or CW abbreviations,\n- corrects the last fragment afterwards (every 6 words, after the call sign is found),\n- finds the call sign from several differently decoded readings,\n- call signs are shown in dark blue bold.\nOther text is left untouched."));
 
 		cntTxLevel = new Fl_Counter2(
 			rightof(btnSpaceFix), Y,

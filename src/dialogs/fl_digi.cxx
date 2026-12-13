@@ -3687,6 +3687,11 @@ void az_from_country();
 
 // Applies what the auto-fill found (mask: 1 call, 2 name, 4 QTH, 8 outgoing RST). Empty value = reset to default.
 // AI spacing corr.: re-correct the tail of the RX text (call = confirmed call sign or empty)
+void rx_mark_calls()
+{
+	if (ReceiveText) ReceiveText->mark_calls();
+}
+
 void rx_retro_mark()
 {
 	if (!ReceiveText) return;

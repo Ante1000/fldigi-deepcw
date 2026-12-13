@@ -54,6 +54,7 @@
 #include "ascii.h"
 #include "configuration.h"
 #include "spacefix.h"
+#include "callid.h"
 
 #include "qrunner.h"
 
@@ -540,9 +541,40 @@ void FTextRX::retro(const std::string &call)
 		for (size_t i = 0; i < cor.size(); i++) add((unsigned int)(unsigned char)cor[i], RECV);
 	}
 	// the window start (retro_anchor) stays where the cursor / VFO was last moved
+	mark_calls();
 }
 
 // the cursor or the VFO was moved: the text from here on belongs to another station
+// call signs of the last part of the text in dark blue bold (only characters shown as received text are touched)
+void FTextRX::mark_calls(void)
+{
+	if (!progdefaults.CWspacefix) return;
+	int len = tbuf->length();
+	if (len <= 0 || sbuf->length() != len) return;
+	int from = len > 800 ? len - 800 : 0;
+	char *t = tbuf->text_range(from, len), *st = sbuf->text_range(from, len);
+	if (!t || !st) { free(t); free(st); return; }
+	std::string s(t), old(st), nw;
+	free(t); free(st);
+	nw = old;
+	const char rc = char(FTEXT_DEF + RECV), cc = char(FTEXT_DEF + CALLSIGN);
+	size_t n = s.size(), i = 0;
+	while (i < n) {
+		unsigned char c = (unsigned char)s[i];
+		bool tok = (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '/';
+		if (!tok) { i++; continue; }
+		size_t b = i;
+		while (i < n && (((unsigned char)s[i] >= 'A' && (unsigned char)s[i] <= 'Z') || ((unsigned char)s[i] >= '0' && (unsigned char)s[i] <= '9') || s[i] == '/')) i++;
+		bool cut = (b == 0 && from > 0);	// the first word may be cut
+		bool call = !cut && callid::is_call(s.substr(b, i - b));
+		for (size_t k = b; k < i; k++) {
+			if (call && old[k] == rc) nw[k] = cc;
+			else if (!call && old[k] == cc) nw[k] = rc;
+		}
+	}
+	if (nw != old) sbuf->replace(from, len, nw.c_str());
+}
+
 void FTextRX::retro_mark(void)
 {
 	int len = tbuf->length();

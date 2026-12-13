@@ -1127,6 +1127,7 @@ void cw::deepcw_feed(const double *buf, int len)
 		if (!txt.empty()) {
 			for (size_t q = 0; q < txt.size(); q++) if (txt[q] == ' ') words++;
 			last_ms = nowt;
+			REQ(rx_mark_calls);
 		}
 		if (words >= 6 || (words > 0 && last_ms && nowt - last_ms > 2000)) { words = 0; last_ms = 0; REQ(rx_retro, new std::string()); }
 	}

@@ -143,6 +143,11 @@ static void post(const upd &u)
 
 static bool plausible_call(const std::string &c)
 {
+	// without the cty.dat table nothing is known about the prefixes: everything is plausible
+	static const char *probe[] = { "W1AW", "DL1ABC", "SP9ABC", "JA1ABC", "VK2ABC" };
+	bool loaded = false;
+	for (size_t i = 0; i < sizeof(probe) / sizeof(probe[0]); i++) if (dxcc_lookup(probe[i])) loaded = true;
+	if (!loaded) return true;
 	return dxcc_lookup(c.c_str()) != 0;
 }
 
@@ -190,13 +195,38 @@ static void parse()
 	}
 	// Advanced identification: several (differently, erroneously decoded) readings of the call sign are compared with
 	// the typical CW decoding errors (callid.cxx); the best supported reading wins over the first guess.
-	{
+	if (progdefaults.CWspacefix) {	// "AI text corr."
 		double sup = 0;
 		std::string best = callid::best_call(w, mycall, plausible_call, &sup);
 		if (!best.empty() && sup >= 2.2 && best != call) {
 			double cur = call.empty() ? 0 : callid::support_of(w, call, mycall, plausible_call);
 			if (sup > cur + 0.5) call = best;
 		}
+	} else
+	// A call sign that is repeated (also broken up by the decoder: "IK 6 NHA", "LA4E JA") wins over the
+	// first guess: candidates are 1..3 consecutive words joined, counted over the whole text.
+	{
+		std::vector<std::pair<std::string, int> > cand;
+		for (size_t i = 0; i < w.size(); i++) {
+			std::string j;
+			for (size_t k = 0; k < 3 && i + k < w.size(); k++) {
+				j += w[i + k];
+				if (j.size() > 12) break;
+				std::string c2 = j;
+				if (c2.compare(0, 2, "CQ") == 0 && k == 0 && c2.size() > 4) c2 = c2.substr(2);
+				if (!is_call(c2) || c2 == mycall) continue;
+				bool found = false;
+				for (size_t q = 0; q < cand.size(); q++)
+					if (cand[q].first == c2) { cand[q].second++; found = true; }
+				if (!found) cand.push_back(std::make_pair(c2, 1));
+			}
+		}
+		std::string best; int bc = 1;
+		for (size_t q = 0; q < cand.size(); q++)
+			if (cand[q].second > bc || (cand[q].second == bc && cand[q].second >= 2 && cand[q].first.size() > best.size())) {
+				best = cand[q].first; bc = cand[q].second;
+			}
+		if (!best.empty() && bc >= 2) call = best;
 	}
 	upd u; u.mask = 0;
 	if (!call.empty() && call != w_call) { u.mask |= 1; u.call = w_call = call; }
