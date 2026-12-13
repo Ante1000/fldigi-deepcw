@@ -379,6 +379,46 @@ int cb_qso_opMODE()
 	return 0;
 }
 
+// Band selector (replaces the rig filter bandwidth list): picks the CW segment of the band
+static const struct { const char *name; unsigned long long hz; } band_tab[] = {
+	{ "160m", 1830000ULL }, { "80m", 3550000ULL }, { "60m", 5355000ULL }, { "40m", 7030000ULL },
+	{ "30m", 10120000ULL }, { "20m", 14030000ULL }, { "17m", 18080000ULL }, { "15m", 21030000ULL },
+	{ "12m", 24900000ULL }, { "10m", 28030000ULL }, { "6m", 50090000ULL }, { "4m", 70150000ULL }
+};
+
+int cb_qso_opBAND()
+{
+	const char *v = qso_opBAND->value();
+	if (!v || !*v) return 0;
+	for (size_t i = 0; i < sizeof(band_tab) / sizeof(band_tab[0]); i++) {
+		if (strcmp(v, band_tab[i].name)) continue;
+		unsigned long long f = band_tab[i].hz;
+		qsoFreqDisp1->value(f);
+		qsoFreqDisp2->value(f);
+		qsoFreqDisp3->value(f);
+		sendFreq(f);
+		modeband.band_mode_change();
+		restoreFocus();
+		break;
+	}
+	return 0;
+}
+
+// once per second: show the band of the current rig frequency
+void band_box_sync(void *)
+{
+	Fl::repeat_timeout(1.0, band_box_sync);
+	if (!qso_opBAND || !qsoFreqDisp1) return;
+	unsigned long long f = qsoFreqDisp1->value();
+	if (!f) return;
+	const char *bn = band_name(band((long long)f));
+	for (size_t i = 0; i < sizeof(band_tab) / sizeof(band_tab[0]); i++)
+		if (!strcmp(bn, band_tab[i].name)) {
+			if (strcmp(qso_opBAND->value(), bn)) qso_opBAND->value(bn);
+			return;
+		}
+}
+
 int cb_qso_opBW()
 {
 	if (connected_to_flrig)

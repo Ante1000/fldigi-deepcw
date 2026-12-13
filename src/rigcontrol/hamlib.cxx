@@ -39,6 +39,10 @@
 #include "misc.h"
 
 #include "fl_digi.h"
+#include "smeter.h"
+#include "pwrmeter.h"
+#include "status.h"
+#include "qrunner.h"
 #include "main.h"
 #include "misc.h"
 
@@ -62,6 +66,7 @@ static bool hamlib_ptt = false;
 static bool hamlib_qsy = false;
 static bool need_freq = false;
 static bool need_mode = false;
+static bool need_smeter = false;
 static bool hamlib_bypass = false;
 static bool hamlib_closed = true;//false;
 static 	int hamlib_passes = 20;
@@ -283,6 +288,7 @@ bool hamlib_init(bool bPtt)
 	LOG_INFO("trying mode request");
 	try {
 		need_mode = xcvr->canGetMode();
+		need_smeter = xcvr->canGetStrength();
 	}
 	catch (const RigException& Ex) {
 		LOG_ERROR("Get Mode %s", Ex.what());
@@ -485,6 +491,15 @@ bool hamlib_USB()
 	return !islsb;
 }
 
+static void hamlib_show_smeter(int pct)
+{
+	if (smeter && pwrmeter && progStatus.meters) {
+		smeter->value(pct);
+		pwrmeter->hide();
+		smeter->show();
+	}
+}
+
 static void *hamlib_loop(void *args)
 {
 	SET_THREAD_ID(RIGCTL_TID);
@@ -556,6 +571,26 @@ static void *hamlib_loop(void *args)
 			}
 		}
 
+		if (hamlib_exit)
+			break;
+		if (hamlib_bypass)
+			continue;
+
+		// S-meter: Hamlib reports the strength in dB relative to S9 (-54 .. +60)
+		if (need_smeter && progStatus.meters) {
+			int db = 0;
+			bool ok = false;
+			{
+				guard_lock hamlib(&hamlib_mutex);
+				try { ok = xcvr->getStrength(db); } catch (const RigException&) { ok = false; }
+			}
+			if (ok) {
+				if (db < -54) db = -54;
+				if (db > 60) db = 60;
+				int pct = db <= 0 ? (int)((db + 54) * 50.0 / 54.0 + 0.5) : (int)(50 + db * 50.0 / 60.0 + 0.5);
+				REQ(&hamlib_show_smeter, pct);
+			}
+		}
 		if (hamlib_exit)
 			break;
 		if (hamlib_bypass)

@@ -245,6 +245,31 @@ FTextRX::~FTextRX()
 ///
 /// @return
 ///
+// Long press: holding the left mouse button 1200 ms in the RX or TX text window clears it
+// (the pointer must not move more than a few pixels, so selecting text with the mouse is not affected).
+static const double LONGPRESS_S = 1.2;
+static int lp_mx = 0, lp_my = 0;
+
+static void longpress_cb(void *p)
+{
+	Fl_Widget *w = static_cast<Fl_Widget *>(p);
+	if (Fl::pushed() != w) return;				// button already released
+	int mx, my;
+	Fl::get_mouse(mx, my);
+	if (abs(mx - lp_mx) > 5 || abs(my - lp_my) > 5) return;	// text selection in progress
+	if (FTextRX *r = dynamic_cast<FTextRX *>(w))
+		r->clear();
+	else if (FTextTX *t = dynamic_cast<FTextTX *>(w))
+		t->clear();
+}
+
+static void longpress_start(Fl_Widget *w)
+{
+	Fl::remove_timeout(longpress_cb, w);
+	Fl::get_mouse(lp_mx, lp_my);
+	Fl::add_timeout(LONGPRESS_S, longpress_cb, w);
+}
+
 int FTextRX::handle(int event)
 {
 	static Fl_Cursor cursor;
@@ -259,6 +284,7 @@ int FTextRX::handle(int event)
 			break;
 		switch (Fl::event_button()) {
 		case FL_LEFT_MOUSE:
+			longpress_start(this);
 			if (progdefaults.rxtext_clicks_qso_data) {
 				if (handle_clickable(Fl::event_x() - x(), Fl::event_y() - y()))
 					return 1;
@@ -791,6 +817,32 @@ void parseSQSO(std::string str)
 // 3 - ctrl-left click on first word
 // 4 - shift-ctrl-left click on first word
 
+// whole word is a Maidenhead locator (AA00 / AA00aa)
+static bool locator_word(const char *s)
+{
+	size_t n = strlen(s);
+	if (n != 4 && n != 6) return false;
+	if (toupper((unsigned char)s[0]) > 'R' || toupper((unsigned char)s[0]) < 'A') return false;
+	if (toupper((unsigned char)s[1]) > 'R' || toupper((unsigned char)s[1]) < 'A') return false;
+	if (!isdigit((unsigned char)s[2]) || !isdigit((unsigned char)s[3])) return false;
+	if (n == 6) {
+		for (int i = 4; i < 6; i++)
+			if (toupper((unsigned char)s[i]) < 'A' || toupper((unsigned char)s[i]) > 'X') return false;
+	}
+	return true;
+}
+
+// the operator field holds "OM" by default: that counts as empty here
+static bool name_blank()
+{
+	const char *v = inpName->value();
+	return !v[0] || !strcmp(v, "OM");
+}
+
+// QTH is inserted by a double click only; the first click of the double click may already have put
+// the same word into the name field - that is undone
+static std::string click_prev_name, click_name_word;
+
 int FTextRX::handle_qso_data(int start, int end)
 {
 	if (start < 0 || end < 0) return 0;
@@ -1256,11 +1308,17 @@ int FTextRX::handle_qso_data(int start, int end)
 		restoreFocus(91);
 		return 1;
 	} else {
-		if (loc.match(s) && inpCall->value()[0]) {
-			inpLoc->value(p);
-			log_callback(inpLoc);
+		if (Fl::event_clicks() > 0) {	// double click: QTH
+			if (call.match(s) || rst.match(s)) return 1;
+			if (click_name_word == p && !strcmp(inpName->value(), p)) set_name(click_prev_name);
+			click_name_word.clear();
+			inpQTH->value(p);
+			log_callback(inpQTH);
 			restoreFocus();
-			DupCheck();
+			return 1;
+		}
+		if (locator_word(s)) {
+			// the locator is not inserted by a click (auto-fill does it); it must not end up in the call field either
 			return 1;
 		} else if (call.match(s)) { // point p to substring
 			const regmatch_t& offsets = call.suboff()[1];
@@ -1275,16 +1333,13 @@ int FTextRX::handle_qso_data(int start, int end)
 			set_rst(s);
 			restoreFocus();
 			return 1;
-		} else if (!inpName->value()[0]) {
+		} else if (name_blank()) {
+			click_prev_name = inpName->value();
+			click_name_word = p;
 			set_name(p);
 			restoreFocus();
 			return 1;
-		} else if (!inpQTH->value()[0]) {
-			inpQTH->value(p);
-			log_callback(inpQTH);
-			restoreFocus();
-			return 1;
-		} else if (!inpState->value()[0]) {
+		} else if (inpState->active() && !inpState->value()[0] && check_field(ucasestr(p), cSTATE)) {
 			set_state(p);
 			log_callback(inpState);
 			restoreFocus();
@@ -2013,6 +2068,8 @@ int FTextTX::handle(int event)
 		}
 		return handle_key(Fl::event_key()) ? 1 : FTextEdit::handle(event);
 	case FL_PUSH:
+		if (Fl::event_button() == FL_LEFT_MOUSE)
+			longpress_start(this);
 		if (Fl::event_button() == FL_MIDDLE_MOUSE &&
 		    xy_to_position(Fl::event_x(), Fl::event_y(), CHARACTER_POS) < txpos)
 			return 1; // ignore mouse2 text pastes inside the transmitted text

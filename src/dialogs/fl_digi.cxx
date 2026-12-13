@@ -117,6 +117,7 @@ extern Fl_Scroll       *wefax_pic_rx_scroll;
 
 #include "fileselect.h"
 
+#include "autofill.h"
 #include "smeter.h"
 #include "pwrmeter.h"
 
@@ -373,7 +374,6 @@ Fl_Light_Button		*btnSQL = (Fl_Light_Button *)0;
 Fl_Light_Button		*btnPSQL = (Fl_Light_Button *)0;
 // DeepCW controls (bottom bar, shown in place of AFC/SQL/PSQL while the DeepCW decoder is active)
 static Fl_Counter2	*cntDeepBW = (Fl_Counter2 *)0;
-static Fl_Counter2	*cntDeepNoise = (Fl_Counter2 *)0;
 static Fl_Counter2	*cntDeepDelay = (Fl_Counter2 *)0;
 static bool		deepcw_bar_on = false;
 Fl_Check_Button		*btnMVAutoSql = (Fl_Check_Button *)0;
@@ -393,6 +393,7 @@ Fl_Group			*qso_combos = (Fl_Group *)0;
 Fl_ListBox			*qso_opMODE = (Fl_ListBox *)0;
 Fl_Group			*qso_opGROUP = (Fl_Group *)0;
 Fl_ListBox			*qso_opBW = (Fl_ListBox *)0;
+Fl_ListBox			*qso_opBAND = (Fl_ListBox *)0;
 Fl_Button			*qso_btnBW1 = (Fl_Button *)0;
 Fl_ListBox			*qso_opBW1 = (Fl_ListBox *)0;
 Fl_Button			*qso_btnBW2 = (Fl_Button *)0;
@@ -3628,6 +3629,95 @@ Fl_Input2* log_fields[] = {
 
 }
 
+Fl_Check_Button *btnAutoFill = (Fl_Check_Button *)0;
+Fl_Box *SnBox = (Fl_Box *)0;
+
+static void set_sn_label(std::string *t)
+{
+	if (SnBox) { SnBox->copy_label(t->c_str()); SnBox->redraw(); }
+	delete t;
+}
+
+void put_Sn(const char *txt)
+{
+	REQ(&set_sn_label, new std::string(txt));
+}
+
+// ST / PR only for USA / Canada call signs, County only for USA / UK; otherwise the fields are greyed out
+void update_region_fields()
+{
+	if (bWF_only) return;
+	std::string c = inpCall ? inpCall->value() : "";
+	std::string cn;
+	if (!c.empty()) {
+		const struct dxcc *e = dxcc_lookup(c.c_str());
+		if (e && e->country) cn = e->country;
+	}
+	bool us = cn == "United States" || cn == "Alaska" || cn == "Hawaii";
+	bool ca = cn.find("Canada") != std::string::npos;
+	bool uk = cn == "England" || cn == "Scotland" || cn == "Wales" || cn == "Northern Ireland";
+	struct { Fl_Widget *w; bool on; } t[] = {
+		{ inpState, us }, { inpVEprov, ca }, { cboCountyQSO, us || uk }
+	};
+	for (size_t i = 0; i < sizeof(t) / sizeof(t[0]); i++) {
+		if (!t[i].w) continue;
+		if (t[i].on) t[i].w->activate(); else t[i].w->deactivate();
+	}
+}
+
+bool region_state_ok() { return inpState && inpState->active(); }
+
+void set_default_op()
+{
+	if (bWF_only || !inpName) return;
+	inpName->value("OM");
+	inpName->redraw();
+}
+
+static void af_rst_out(const char *v)
+{
+	Fl_Input2 *f[] = { inpRstOut, inpRstOut1, inpRstOut2, inpRstOut3, inpRstOut4 };
+	for (size_t i = 0; i < sizeof(f) / sizeof(f[0]); i++)
+		if (f[i]) { f[i]->value(v); f[i]->redraw(); }
+}
+
+void az_from_country();
+
+// Applies what the auto-fill found (mask: 1 call, 2 name, 4 QTH, 8 outgoing RST). Empty value = reset to default.
+void autofill_ui_apply(int mask, std::string *call, std::string *name, std::string *qth, std::string *rst, std::string *loc)
+{
+	if (!bWF_only) {
+		if ((mask & 1) && inpCall) {
+			inpCall->value(call->c_str());
+			inpCall->do_callback();
+		}
+		if (mask & 2) {
+			if (name->empty()) set_default_op();
+			else if (inpName) { inpName->value(name->c_str()); inpName->do_callback(); }
+		}
+		if ((mask & 4) && inpQth) {
+			inpQth->value(qth->c_str());
+			inpQth->do_callback();
+		}
+		if ((mask & 16) && inpLoc) {
+			inpLoc->value(loc->c_str());
+			if (loc->empty()) { az_from_country(); }
+			else inpLoc->do_callback();	// the callback also calculates the azimuth (Az)
+		}
+		if (mask & 8)
+			af_rst_out(rst->empty() ? (progdefaults.RSTdefault ? "599" : "") : rst->c_str());
+	}
+	delete call; delete name; delete qth; delete rst; delete loc;
+}
+
+void cb_btnAutoFill(Fl_Widget *w, void *)
+{
+	progdefaults.CWautofill = ((Fl_Check_Button *)w)->value();
+	progdefaults.changed = true;
+	autofill::enable(progdefaults.CWautofill);
+	restoreFocus();
+}
+
 void clearQSO()
 {
 	if (bWF_only) return;
@@ -3664,7 +3754,9 @@ void clearQSO()
 
 	set599();
 	updateOutSerNo();
-
+	set_default_op();
+	update_region_fields();
+	autofill::reset_state();
 }
 
 void cb_ResetSerNbr()
@@ -3686,6 +3778,32 @@ void cb_btnTimeOn(Fl_Widget* w, void*)
 	restoreFocus(14);
 }
 
+// Az from the DXCC country centroid (rough); a valid locator in the L field refines it (cb_loc)
+static bool loc_field_valid()
+{
+	if (!inpLoc1) return false;
+	std::string l = inpLoc1->value();
+	if (l.length() < 4) return false;
+	return isalpha((unsigned char)l[0]) && isalpha((unsigned char)l[1]) &&
+		isdigit((unsigned char)l[2]) && isdigit((unsigned char)l[3]);
+}
+
+void az_from_country()
+{
+	if (!inpAZ || !inpCall) return;
+	inpAZ->value("");
+	const struct dxcc* e = dxcc_lookup(inpCall->value());
+	if (!e) return;
+	if (!(progdefaults.autofill_qso_fields || progdefaults.logging != LOG_QSO)) return;
+	double lon, lat, distance, azimuth;
+	if (QRB::locator2longlat(&lon, &lat, progdefaults.myLocator.c_str()) == QRB::QRB_OK &&
+		QRB::qrb(lon, lat, -e->longitude, e->latitude, &distance, &azimuth) == QRB::QRB_OK) {
+		char az[4];
+		snprintf(az, sizeof(az), "%3.0f", azimuth);
+		inpAZ->value(az, sizeof(az) - 1);
+	}
+}
+
 void cb_loc(Fl_Widget* w, void*)
 {
 	Fl_Input2 *inp = (Fl_Input2 *) w;
@@ -3697,7 +3815,7 @@ void cb_loc(Fl_Widget* w, void*)
 	std::string s;
 	s = inp->value();
 
-	if (s.length() < 3) return;
+	if (s.length() < 3) { az_from_country(); return; }
 
 	double lon[2], lat[2], distance, azimuth;
 	size_t len = s.length();
@@ -3762,6 +3880,7 @@ void cb_call(Fl_Widget* w, void*)
 	}
 
 	new_call = inpCall->value();
+	update_region_fields();
 
 	if (new_call.length() > MAX_CALL) {
 		new_call.erase(MAX_CALL);
@@ -3827,7 +3946,7 @@ void cb_call(Fl_Widget* w, void*)
 
 	const struct dxcc* e = dxcc_lookup(inpCall->value());
 	if (e) {
-		if (progdefaults.autofill_qso_fields || progdefaults.logging != LOG_QSO) {
+		if ((progdefaults.autofill_qso_fields || progdefaults.logging != LOG_QSO) && !loc_field_valid()) {
 			double lon, lat, distance, azimuth;
 			if (QRB::locator2longlat(&lon, &lat, progdefaults.myLocator.c_str()) == QRB::QRB_OK &&
 				QRB::qrb(lon, lat, -e->longitude, e->latitude, &distance, &azimuth) == QRB::QRB_OK) {
@@ -4267,6 +4386,8 @@ void qso_save_now()
 	submit_log();
 	if (progdefaults.ClearOnSave)
 		clearQSO();
+	set_default_op();
+	autofill::reset_state();
 }
 
 void qsoSave_cb(Fl_Widget *b, void *)
@@ -9161,6 +9282,9 @@ void create_fl_digi_main(int argc, char** argv)
 		create_fl_digi_main_WF_only();
 	else
 		create_fl_digi_main_primary();
+	set_default_op();
+	update_region_fields();
+	if (btnAutoFill) autofill::enable(progdefaults.CWautofill);
 
 #if defined(__WOE32__)
 #  ifndef IDI_ICON
@@ -9230,12 +9354,6 @@ static void cb_cntDeepBW(Fl_Widget *w, void *)
 	if (wf) wf->Bandwidth((int)progdefaults.CWdeepbw);	// the cursor frame shows the DeepAI band
 }
 
-static void cb_cntDeepNoise(Fl_Widget *w, void *)
-{
-	progdefaults.CWdeepnoise = ((Fl_Counter2 *)w)->value();
-	progdefaults.changed = true;
-}
-
 static void cb_cntDeepDelay(Fl_Widget *w, void *)
 {
 	progdefaults.CWdeepdelay = (int)((Fl_Counter2 *)w)->value();
@@ -9250,24 +9368,8 @@ void deepcw_create_bar(int xb, int wb, int xd, int wd, int Y, int H)
 
 	// noise level and band width: replace the Status2 box (they live in status_group_A)
 	cntDeepBW = 0;
-	cntDeepNoise = 0;
 	if (Status2 && status_group_A) {
-		cntDeepNoise = new Fl_Counter2(Status2->x(), Status2->y(), DW, Status2->h(), "");
-		cntDeepNoise->type(1);
-		cntDeepNoise->arrowpx(AR);
-		cntDeepNoise->unit("x");
-		cntDeepNoise->minimum(0.5);
-		cntDeepNoise->maximum(4.0);
-		cntDeepNoise->step(0.1);
-		cntDeepNoise->lstep(0.5);
-		cntDeepNoise->value(progdefaults.CWdeepnoise);
-		cntDeepNoise->callback(cb_cntDeepNoise);
-		cntDeepNoise->tooltip(_("DeepAI: noise level setting (multiplier, default 2.0).\nLower = more sensitive to weak signals but more false characters,\nhigher = fewer false characters but weak signals may be missed."));
-		cntDeepNoise->hide();
-		status_group->remove(cntDeepNoise);
-		status_group_A->add(cntDeepNoise);
-
-		cntDeepBW = new Fl_Counter2(Status2->x() + DW, Status2->y(), DW, Status2->h(), "");
+		cntDeepBW = new Fl_Counter2(Status2->x(), Status2->y(), DW, Status2->h(), "");
 		cntDeepBW->type(1);
 		cntDeepBW->arrowpx(AR);
 		cntDeepBW->unit("Hz");
@@ -9282,12 +9384,12 @@ void deepcw_create_bar(int xb, int wb, int xd, int wd, int Y, int H)
 		status_group->remove(cntDeepBW);
 		status_group_A->add(cntDeepBW);
 
-		cntDeepDelay = new Fl_Counter2(Status2->x() + 2 * DW, Status2->y(), DW, Status2->h(), "");
+		cntDeepDelay = new Fl_Counter2(Status2->x() + DW, Status2->y(), DW, Status2->h(), "");
 		cntDeepDelay->type(1);
 		cntDeepDelay->arrowpx(AR);
 		cntDeepDelay->unit("s");
 		cntDeepDelay->minimum(1);
-		cntDeepDelay->maximum(4);
+		cntDeepDelay->maximum(5);
 		cntDeepDelay->step(1);
 		cntDeepDelay->lstep(1);
 		cntDeepDelay->value(progdefaults.CWdeepdelay);
@@ -9301,11 +9403,10 @@ void deepcw_create_bar(int xb, int wb, int xd, int wd, int Y, int H)
 
 static void deepcw_layout()
 {
-	if (!cntDeepDelay || !cntDeepNoise || !cntDeepBW || !Status2) return;
+	if (!cntDeepDelay || !cntDeepBW || !Status2) return;
 	const int DW = bwCounter;
-	cntDeepNoise->resize(Status2->x(), Status2->y(), DW, Status2->h());
-	cntDeepBW->resize(Status2->x() + DW, Status2->y(), DW, Status2->h());
-	cntDeepDelay->resize(Status2->x() + 2 * DW, Status2->y(), DW, Status2->h());
+	cntDeepBW->resize(Status2->x(), Status2->y(), DW, Status2->h());
+	cntDeepDelay->resize(Status2->x() + DW, Status2->y(), DW, Status2->h());
 }
 
 static void deepcw_ui_set_mode(trx_mode id)
@@ -9316,6 +9417,17 @@ static void deepcw_ui_set_mode(trx_mode id)
 	if (on == applied) { put_cw_status_refresh(); return; }
 	applied = on;
 	if (MODEstatus) MODEstatus->align((on ? FL_ALIGN_CENTER : FL_ALIGN_LEFT) | FL_ALIGN_INSIDE);
+	// AFC / SQL are hidden in DeepAI mode: give their space to the signal bar (the right-hand group moves right)
+	if (btnAFC && btnSQL && status_group_A && cws_group && btnAutoFill && cntTxLevel && WARNstatus && WARNstatus->parent() && WARNstatus->parent()->parent()) {
+		int d = (btnAFC->w() + btnSQL->w()) * (on ? 1 : -1);
+		status_group_A->resize(status_group_A->x(), status_group_A->y(), status_group_A->w() + d, status_group_A->h());
+		cws_group->resize(cws_group->x(), cws_group->y(), cws_group->w() + d, cws_group->h());
+		btnAutoFill->position(btnAutoFill->x() + d, btnAutoFill->y());
+		cntTxLevel->position(cntTxLevel->x() + d, cntTxLevel->y());
+		Fl_Widget *wg = WARNstatus->parent()->parent();
+		wg->position(wg->x() + d, wg->y());
+	}
+	status_group_A_left(on ? 2 * bwCounter : 112);
 	// "Show embedded controls" has no effect while DeepAI is on (our bar stays visible)
 	if (btn_show_embedded_CW_controls) {
 		if (on) btn_show_embedded_CW_controls->deactivate();
@@ -9345,10 +9457,10 @@ static void deepcw_ui_set_mode(trx_mode id)
 			cntDeepBW->value(progdefaults.CWdeepbw);
 			cntDeepDelay->value(progdefaults.CWdeepdelay);
 			cntDeepBW->show(); cntDeepDelay->show();
-			if (cntDeepNoise) { cntDeepNoise->value(progdefaults.CWdeepnoise); cntDeepNoise->show(); Status2->hide(); }
+			Status2->hide();
 		} else {
 			cntDeepBW->hide(); cntDeepDelay->hide();
-			if (cntDeepNoise) { cntDeepNoise->hide(); Status2->show(); }
+			Status2->show();
 			btnAFC->show();
 			if (progdefaults.show_psm_btn) { btnPSQL->show(); btnSQL->hide(); }
 			else { btnSQL->show(); btnPSQL->hide(); }

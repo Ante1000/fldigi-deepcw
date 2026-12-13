@@ -111,6 +111,18 @@ protected:
 	bool		dcw_tried;
 	bool		deepcw_active();
 	void		deepcw_feed(const double *buf, int len);
+	// 30 s history of the raw audio: after the cursor moves to another signal the history is
+	// decoded again with the new tone (decoding backwards)
+	std::vector<float>	bf_ring;
+	size_t		bf_w, bf_n;
+	double		bf_ref, bf_prev;
+	long long	bf_t;
+	long		bf_rf;
+	bool		bf_marker;
+	std::string	bf_hold;			// replayed text, held back until it is long enough
+	bool		bf_holding;
+	long long	bf_hold_until;
+	void		deepcw_backfill(double f, double bw);
 	void		deepcw_diag(const double *buf, int len);
 
 	double		upper_threshold;

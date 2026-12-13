@@ -49,6 +49,7 @@
 #include "trx.h"
 #include "misc.h"
 #include "waterfall.h"
+#include "autofill.h"
 #include "main.h"
 #include "modem.h"
 #include "qrunner.h"
@@ -1239,6 +1240,8 @@ case Step: for (int row = 0; row < image_height; row++) { \
 					rgbi2 = rgbi1;
 				}
 
+				RGBI *posc = fft_img + (carrierfreq - offset) / step;
+				bool cwcenter = (mode == MODE_CW) && posc >= fft_img && posc < fft_img + disp_width;
 				if (progdefaults.UseWideTracks) {
 					for (int y = 0; y < image_height; y ++) {
 						*(pos1 + 1) = *(pos1 - 1) = *pos1 = rgbi1;
@@ -1254,6 +1257,10 @@ case Step: for (int row = 0; row < image_height; row++) { \
 						pos2 += disp_width;
 					}
 				}
+				// CW: thin 1-pixel line in the middle of the box = decoded carrier
+				if (cwcenter)
+					for (int y = 0; y < image_height; y ++)
+						*(posc + y * disp_width) = rgbi1;
 			}
 		}
 	}
@@ -1474,6 +1481,16 @@ void WFdisp::drawspectrum() {
 		x(), y() + WFSCALE + WFMARKER + WFTEXT,
 		disp_width, image_height,
 		1, IMAGE_WIDTH / step);
+
+	// CW: thin blue 1-pixel line in the middle of the BW box = decoded carrier
+	if (active_modem && progdefaults.UseBWTracks && active_modem->get_mode() == MODE_CW) {
+		int cx = (carrierfreq - offset) / step;
+		if (cx >= 0 && cx < disp_width) {
+			int y0 = y() + WFSCALE + WFMARKER + WFTEXT;
+			fl_color(FL_BLUE);
+			fl_line(x() + cx, y0, x() + cx, y0 + image_height - 1);
+		}
+	}
 	drawScale();
 }
 
@@ -1563,6 +1580,7 @@ void carrier_cb(Fl_Widget *w, void *v) {
 void do_qsy(bool dir)
 {
 	if (!active_modem) return;
+	autofill::qsy_event();
 	static std::vector<qrg_mode_t> qsy_stack;
 	qrg_mode_t m;
 
@@ -2579,13 +2597,17 @@ int WFdisp::handle(int event)
 				recenter_spectrum_viewer();
 			if (!(Fl::event_state() & (FL_CTRL | FL_META | FL_ALT | FL_SHIFT))) {
 				if (Fl::event_clicks() == 1)
-					note_qrg(true, "\n", "\n");
+					autofill::history_request();	// DeepCW: decode the audio history at this signal
 				else
 					if (progdefaults.WaterfallClickInsert)
 						wf->insert_text(true);
 			}
-			else if (Fl::event_state() & (FL_META | FL_ALT))
+			else if (Fl::event_state() & (FL_META | FL_ALT)) {
 				find_signal_text();
+				// Alt + double click: insert the QRG note <<date mode @ freq+tone>> into the RX text
+				if (Fl::event_clicks() == 1 && (Fl::event_state() & FL_ALT))
+					note_qrg(true, "\n", "\n");
+			}
 			break;
 		}
 		break;

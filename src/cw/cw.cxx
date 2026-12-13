@@ -57,6 +57,7 @@
 #include "main.h"
 
 #include "cw.h"
+#include "autofill.h"
 #include "misc.h"
 #include "configuration.h"
 #include "confdialog.h"
@@ -80,6 +81,9 @@
 #define FIR_DECIMATE    10 //16
 
 #include "deepcw.h"
+#include <chrono>
+#include <algorithm>
+#include <cmath>
 #include <sys/stat.h>
 #include <vector>
 #ifdef __WOE32__
@@ -260,6 +264,8 @@ void cw::tx_init()
 void cw::rx_init()
 {
 	if (dcw) dcw->reset();
+	bf_n = 0; bf_ref = -1; bf_marker = false; bf_holding = false; bf_hold.clear();
+	autofill::take_history_request();
 	deepcw_ui_update();
 	cw_receive_state = RS_IDLE;
 	smpl_ctr = 0;
@@ -321,6 +327,7 @@ cw::cw() : modem()
 {
 	dcw = 0;
 	dcw_tried = false;
+	bf_w = bf_n = 0; bf_ref = bf_prev = -1; bf_t = 0; bf_rf = 0; bf_marker = false; bf_holding = false; bf_hold_until = 0;
 	cap |= CAP_BW;
 
 	mode = MODE_CW;
@@ -800,17 +807,21 @@ if (data_num >= 1024) {
 		} else if (progdefaults.CWuseSOMdecoding) {
 			somc = find_winner(cw_buffer, two_dots);
 			if (!somc.empty())
-				for (size_t n = 0; n < somc.length(); n++)
+				for (size_t n = 0; n < somc.length(); n++) {
 					put_rx_char(
 						somc[n],
 						somc[0] == '<' ? FTextBase::CTRL : FTextBase::RECV);
+					if (somc[0] != '<') autofill::rx_char(somc[n]);
+				}
 			cw_ptr = 0;
 			memset(cw_buffer, 0, sizeof(cw_buffer));
 		} else {
-			for (size_t n = 0; n < sc.length(); n++)
+			for (size_t n = 0; n < sc.length(); n++) {
 				put_rx_char(
 					sc[n],
 					sc[0] == '<' ? FTextBase::CTRL : FTextBase::RECV);
+				if (sc[0] != '<') autofill::rx_char(sc[n]);
+			}
 		}
 	} else {
 		if (--synchscope == 0) {
@@ -976,6 +987,36 @@ void cw::deepcw_diag(const double *buf, int len)
 	}
 }
 
+static long long bf_now_ms()
+{
+	return std::chrono::duration_cast<std::chrono::milliseconds>(
+		std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+// Decodes the last 30 s of the audio again with the (new) tone of the cursor.
+void cw::deepcw_backfill(double f, double bw)
+{
+	size_t cap = bf_ring.size();
+	size_t n = bf_n;
+	if (!cap || n < (size_t)(3 * samplerate)) return;
+	size_t start = (bf_w + cap - n) % cap;
+	dcw->reset();
+	dcw->snr_reset();
+	autofill::new_station();
+	bf_marker = true;
+	bf_holding = true;
+	bf_hold.clear();
+	bf_hold_until = bf_now_ms() + 3000 + (long long)(50.0 * n / samplerate);	// decoding takes ~ 1/25 of the length
+	std::vector<double> tmp(1024);
+	for (size_t done = 0; done < n; ) {
+		size_t m = std::min((size_t)1024, n - done);
+		for (size_t i = 0; i < m; i++) tmp[i] = bf_ring[(start + done + i) % cap];
+		dcw->process(&tmp[0], (int)m, samplerate, f, bw);
+		done += m;
+	}
+	LOG_INFO("DeepCW: decoding the last %.0f s again at %.0f Hz", (double)n / samplerate, f);
+}
+
 void cw::deepcw_feed(const double *buf, int len)
 {
 	// band-limit around the cursor (user setting, bottom bar "BW")
@@ -983,13 +1024,70 @@ void cw::deepcw_feed(const double *buf, int len)
 	if (bw < 25) bw = 25;
 	if (bw > 700) bw = 700;
 	dcw->set_delay(progdefaults.CWdeepdelay);
-	dcw->set_noise_scale(progdefaults.CWdeepnoise);
-	dcw->process(buf, len, samplerate, frequency, bw);
+	dcw->set_noise_scale(2.0);	// fixed (tested: 1.5..3 all equivalent, 2.0 in the middle)
+
+	// history ring (30 s of the raw audio) and detection of "the cursor jumped to another signal"
+	double hs = progdefaults.CWdeephist;
+	if (hs < 10) hs = 10;
+	if (hs > 180) hs = 180;
+	size_t cap = (size_t)(hs * samplerate);
+	if (bf_ring.size() != cap) { bf_ring.assign(cap, 0.0f); bf_w = 0; bf_n = 0; }
+	double f = frequency;
+	long rf = wf ? (long)wf->rfcarrier() : 0;
+	long long t = bf_now_ms();
+	bool replay = false;
+	if (bf_ref < 0) { bf_ref = bf_prev = f; bf_rf = rf; bf_t = t; }
+	if (rf != bf_rf) {
+		// the radio was tuned: the old audio comes from another frequency
+		bf_rf = rf; bf_n = 0; bf_ref = bf_prev = f; bf_t = t;
+	} else {
+		// the history is decoded only after a double click on the waterfall (a single click only moves the cursor)
+		if (autofill::take_history_request()) {
+			bf_ref = f;
+			if (autofill::qsy_recent()) bf_n = 0;	// QSY button: the same station, other tone
+			else replay = true;
+		} else if (fabs(f - bf_prev) > 0.5) {
+			bf_prev = f; bf_t = t;
+		}
+	}
+	for (int i = 0; i < len; i++) {
+		bf_ring[bf_w] = (float)buf[i];
+		if (++bf_w == cap) bf_w = 0;
+	}
+	bf_n = std::min(cap, bf_n + (size_t)len);
+
+	if (replay)
+		deepcw_backfill(f, bw);		// the ring already holds the current buffer
+	else
+		dcw->process(buf, len, samplerate, frequency, bw);
 	deepcw_diag(buf, len);
 	std::string txt;
-	if (dcw->get_text(txt))
-		for (size_t n = 0; n < txt.length(); n++)
+	bool got = dcw->get_text(txt);
+	if (bf_holding) {
+		// text of the replayed history is only shown when it is long enough (not "E", "TT", ...)
+		if (got) bf_hold += txt;
+		int cnt = 0;
+		for (size_t i = 0; i < bf_hold.size(); i++) if (!isspace((unsigned char)bf_hold[i])) cnt++;
+		if (cnt >= 6) {
+			bf_holding = false;
+			static const char mk[] = "\n[hist] ";
+			for (const char *p = mk; *p; p++) put_rx_char(*p, FTextBase::CTRL);
+			bf_marker = false;
+			txt = bf_hold;
+			got = true;
+			bf_hold.clear();
+		} else if (bf_now_ms() >= bf_hold_until) {
+			bf_holding = false;
+			bf_hold.clear();
+			got = false;
+		} else
+			got = false;
+	}
+	if (got)
+		for (size_t n = 0; n < txt.length(); n++) {
 			put_rx_char(txt[n], FTextBase::RECV);
+			autofill::rx_char(txt[n]);
+		}
 }
 
 int cw::rx_process(const double *buf, int len)
@@ -1017,18 +1115,30 @@ int cw::rx_process(const double *buf, int len)
 
 	if (!clrcount--) clear_syncscope();
 
+	// once per second: cursor / VFO monitoring of the auto-fill
+	static int af_tick = 0;
+	af_tick += len;
+	bool sec = false;
+	if (af_tick >= samplerate) { af_tick = 0; sec = true; autofill::tick(); }
+
 	if (progdefaults.CWdeepcw && dcw && dcw->loaded()) {
 		// DeepAI: the level indicator shows the S/N of the band around the cursor (30 dB = full scale)
 		double snr = dcw->snr_db();
 		double dm = snr * (100.0 / 30.0);
 		display_metric(dm < 0 ? 0 : (dm > 100 ? 100 : dm));
-		static int tick = 0;
-		tick += len;
-		if (tick >= samplerate) {
-			tick = 0;
+		if (autofill::take_snr_reset()) dcw->snr_reset();
+		if (sec) {
+			double s500 = 0, win = 0;
+			bool ok = dcw->snr500(s500, win);
 			char b[96];
-			snprintf(b, sizeof(b), "S/N %.0f dB   BW %d Hz   delay %d s",
-				snr < 0 ? 0.0 : snr, (int)progdefaults.CWdeepbw, (int)progdefaults.CWdeepdelay);
+			if (ok) {
+				autofill::snr_update(s500);
+				snprintf(b, sizeof(b), "S/N %.0f dB (500 Hz, %.0f s)", s500, win);
+				put_Sn(autofill::s_text(s500).c_str());
+			} else {
+				snprintf(b, sizeof(b), "S/N ...  (3 s)");
+				put_Sn("S-");
+			}
 			put_Status2("DeepAI");
 			put_status(b);
 		}

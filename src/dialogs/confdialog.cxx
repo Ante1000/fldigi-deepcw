@@ -3095,11 +3095,33 @@ Fl_Check_Button *btnCWdeepcw=(Fl_Check_Button *)0;
 static void cb_btnCWdeepcw(Fl_Check_Button* o, void*) {
   progdefaults.CWdeepcw = o->value();
 progdefaults.changed = true;
+  if (cntCWsmeterCal) {
+    if (o->value()) cntCWsmeterCal->activate();
+    else cntCWsmeterCal->deactivate();
+  }
+  if (cntCWdeephist) {
+    if (o->value()) cntCWdeephist->activate();
+    else cntCWdeephist->deactivate();
+  }
   if (btn_show_embedded_CW_controls) {
     if (o->value()) btn_show_embedded_CW_controls->deactivate();
     else btn_show_embedded_CW_controls->activate();
   }
   deepcw_ui_apply();
+}
+
+Fl_Counter2 *cntCWdeephist=(Fl_Counter2 *)0;
+
+static void cb_cntCWdeephist(Fl_Counter2* o, void*) {
+  progdefaults.CWdeephist = (int)o->value();
+  progdefaults.changed = true;
+}
+
+Fl_Counter2 *cntCWsmeterCal=(Fl_Counter2 *)0;
+
+static void cb_cntCWsmeterCal(Fl_Counter2* o, void*) {
+  progdefaults.CWsmeterCal = o->value();
+  progdefaults.changed = true;
 }
 
 Fl_Check_Button *btnCWmfilt=(Fl_Check_Button *)0;
@@ -12197,6 +12219,31 @@ Fl_Double_Window* ConfigureDialog() {
           btnCWdeepcw->callback((Fl_Callback*)cb_btnCWdeepcw);
           o->value(progdefaults.CWdeepcw);
         } // Fl_Check_Button* btnCWdeepcw
+        { Fl_Counter2* o = cntCWsmeterCal = new Fl_Counter2(330, 50, 80, 22, _("S-meter\noffset (dB)"));
+          cntCWsmeterCal->labelsize(12);
+          cntCWsmeterCal->tooltip(_("DeepAI: correction in dB added to the S/N (500 Hz) before it is converted to S units and to the outgoing RST report"));
+          cntCWsmeterCal->type(1);
+          cntCWsmeterCal->minimum(-30);
+          cntCWsmeterCal->maximum(30);
+          cntCWsmeterCal->step(0.5);
+          cntCWsmeterCal->lstep(2);
+          cntCWsmeterCal->value(progdefaults.CWsmeterCal);
+          cntCWsmeterCal->align(Fl_Align(FL_ALIGN_RIGHT));
+          cntCWsmeterCal->callback((Fl_Callback*)cb_cntCWsmeterCal);
+          if (!progdefaults.CWdeepcw) o->deactivate();
+        } // Fl_Counter2* cntCWsmeterCal
+        { Fl_Counter2* o = cntCWdeephist = new Fl_Counter2(372, 127, 62, 22, _("hist (s)"));
+          cntCWdeephist->tooltip(_("DeepAI: history / audio buffer, seconds of audio kept to decode backwards after the cursor is moved onto a signal (10..180)"));
+          cntCWdeephist->type(1);
+          cntCWdeephist->minimum(10);
+          cntCWdeephist->maximum(180);
+          cntCWdeephist->step(1);
+          cntCWdeephist->lstep(10);
+          cntCWdeephist->value(progdefaults.CWdeephist);
+          cntCWdeephist->align(Fl_Align(FL_ALIGN_RIGHT));
+          cntCWdeephist->callback((Fl_Callback*)cb_cntCWdeephist);
+          if (!progdefaults.CWdeepcw) o->deactivate();
+        } // Fl_Counter2* cntCWdeephist
         { Fl_Check_Button* o = btnCWrcvTrack = new Fl_Check_Button(233, 108, 80, 20, gettext("Track WPM"));
           btnCWrcvTrack->tooltip(gettext("Automatic Rx speed tracking"));
           btnCWrcvTrack->down_box(FL_DOWN_BOX);

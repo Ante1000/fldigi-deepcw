@@ -67,10 +67,12 @@ void show_sizes()
 // compared to the old full-width bar. The remaining width is left empty.
 class Status_group_A : public Fl_Group {
 public:
-	Status_group_A(int X, int Y, int W, int H, const char *l = 0) : Fl_Group(X, Y, W, H, l) {}
+	bool deep;
+	int left_w;	// width of the left part (Status2 / the DeepAI counters) in front of the signal bar
+	Status_group_A(int X, int Y, int W, int H, const char *l = 0) : Fl_Group(X, Y, W, H, l), deep(false), left_w(112) {}
 	void layout_svu() {
 		if (!svu || !Status2) return;
-		int left = Status2->x() + Status2->w();
+		int left = x() + left_w;
 		int avail = x() + w() - left;
 		// width of the old bar for this window width, divided by 2.1
 		int want = (int)((w() + 98) / 2.1);
@@ -78,12 +80,32 @@ public:
 		if (sw < 40) sw = avail < 40 ? avail : 40;
 		if (sw < 1) sw = 1;
 		svu->resize(left, svu->y(), sw, svu->h());
+		// S-unit report at the left end of the signal bar (DeepAI mode)
+		int off = (deep && SnBox && sw > 90) ? 64 : 0;
+		if (SnBox) {
+			SnBox->resize(left, svu->y(), off, svu->h());
+			if (off) SnBox->show(); else SnBox->hide();
+		}
+		if (VuMeter) VuMeter->resize(left + off, svu->y(), sw - off - 2, svu->h());
+		if (StatusBar) StatusBar->resize(left + off, svu->y(), sw - off - 2, svu->h());
 	}
 	void resize(int X, int Y, int W, int H) {
 		Fl_Group::resize(X, Y, W, H);
 		layout_svu();
 	}
 };
+
+// DeepAI mode: the three counters are in front of the signal bar; in classic mode only Status2
+void status_group_A_left(int w)
+{
+	Status_group_A *g = static_cast<Status_group_A *>(status_group_A);
+	if (!g) return;
+	g->left_w = w;
+	g->deep = (w > 112);
+	if (Status2) Status2->size(w < 112 ? w : 112, Status2->h());
+	g->layout_svu();
+	g->redraw();
+}
 
 void create_status_group ( int X, int Y, int W, int Hstatus)
 {
@@ -124,12 +146,12 @@ void create_status_group ( int X, int Y, int W, int Hstatus)
 { // status group A
 		status_group_A = new Status_group_A(
 			rightof(Status1), Y,
-			W - rightof(Status1) - bwCounter - bwAfcOnOff - bwSqlOnOff - cbwidth - Wwarn, Hstatus, "");
+			W - rightof(Status1) - bwCounter - 86 - bwAfcOnOff - bwSqlOnOff - cbwidth - Wwarn, Hstatus, "");
 
 			status_group_A->box(FL_FLAT_BOX);
 			Status2 = new Fl_Box(
 				status_group_A->x(), Y,
-				3 * bwCounter, Hstatus, "STATUS2");
+				112, Hstatus, "STATUS2");
 			Status2->box(FL_DOWN_BOX);
 			Status2->color(FL_BACKGROUND2_COLOR);
 			Status2->align(FL_ALIGN_LEFT|FL_ALIGN_INSIDE);
@@ -158,6 +180,14 @@ void create_status_group ( int X, int Y, int W, int Hstatus)
 				VuMeter->callback((Fl_Callback *)VuMeter_cb);
 				VuMeter->when(FL_WHEN_RELEASE_ALWAYS);
 				VuMeter->tooltip(_("Left click to toggle Status Bar"));
+
+				SnBox = new Fl_Box(svu->x(), svu->y(), 64, svu->h(), "");
+				SnBox->box(FL_DOWN_BOX);
+				SnBox->color(FL_BACKGROUND2_COLOR);
+				SnBox->labelfont(FL_HELVETICA_BOLD);
+				SnBox->align(FL_ALIGN_CENTER | FL_ALIGN_INSIDE);
+				SnBox->tooltip(_("S-meter report from the DeepAI S/N (500 Hz)"));
+				SnBox->hide();
 
 				svufill = new Fl_Box(rightof(VuMeter), svu->y(), 2, svu->h(), "");
 				svufill->box(FL_FLAT_BOX);
@@ -319,8 +349,15 @@ void create_status_group ( int X, int Y, int W, int Hstatus)
 		tx_timer->hide();
 }
 
+		btnAutoFill = new Fl_Check_Button(rightof(cws_group), Y, 86, Hstatus, _("Auto-fill"));
+		btnAutoFill->down_box(FL_DOWN_BOX);
+		btnAutoFill->labelsize(FL_NORMAL_SIZE);
+		btnAutoFill->value(progdefaults.CWautofill);
+		btnAutoFill->callback(cb_btnAutoFill);
+		btnAutoFill->tooltip(_("Auto-fill: take call sign, name (name/op/operator), QTH and the outgoing\nRST (from the DeepAI S/N) from the received CW text.\nCleared when the cursor / VFO moves more than 15 Hz."));
+
 		cntTxLevel = new Fl_Counter2(
-			rightof(cws_group), Y,
+			rightof(btnAutoFill), Y,
 			bwCounter, Hstatus, "");
 		cntTxLevel->minimum(-30);
 		cntTxLevel->maximum(0);
@@ -666,6 +703,27 @@ void create_fl_digi_main_primary() {
 				qso_opBW->when(FL_WHEN_RELEASE);
 				qso_opBW->readonly(true);
 				qso_opBW->end();
+				qso_opBW->hide();		// rig filter bandwidth: replaced by the band selector
+
+				qso_opBAND = new Fl_ListBox(
+							qso_opMODE->x() + mode_cbo_w + pad,
+							smeter->y(),
+							bw_cbo_w, Hentry);
+				qso_opBAND->box(FL_DOWN_BOX);
+				qso_opBAND->color(FL_BACKGROUND2_COLOR);
+				qso_opBAND->selection_color(FL_BACKGROUND_COLOR);
+				qso_opBAND->labeltype(FL_NORMAL_LABEL);
+				qso_opBAND->labelfont(0);
+				qso_opBAND->labelsize(FL_NORMAL_SIZE);
+				qso_opBAND->labelcolor(FL_FOREGROUND_COLOR);
+				qso_opBAND->callback((Fl_Callback*)cb_qso_opBAND);
+				qso_opBAND->align(FL_ALIGN_TOP);
+				qso_opBAND->when(FL_WHEN_RELEASE);
+				qso_opBAND->readonly(true);
+				qso_opBAND->tooltip(_("Band (sets the CW segment)"));
+				qso_opBAND->add("160m|80m|60m|40m|30m|20m|17m|15m|12m|10m|6m|4m");
+				qso_opBAND->end();
+				Fl::add_timeout(1.0, band_box_sync);
 
 				qso_opGROUP = new Fl_Group(
 								qso_opMODE->x() + mode_cbo_w + pad,
@@ -3780,6 +3838,7 @@ void noop_controls() // create and then hide all controls not being used
 	qsoFreqDisp = new cFreqControl(0,0,80,20,""); qsoFreqDisp->hide();
 	qso_opMODE = new Fl_ListBox(defwidget); qso_opMODE->hide();
 	qso_opBW = new Fl_ListBox(defwidget); qso_opBW->hide();
+	qso_opBAND = new Fl_ListBox(defwidget); qso_opBAND->hide();
 	qso_opPICK = new Fl_Button(defwidget); qso_opPICK->hide();
 	qso_opGROUP = new Fl_Group(defwidget); qso_opGROUP->hide();
 

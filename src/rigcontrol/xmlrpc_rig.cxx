@@ -663,7 +663,6 @@ void xmlrpc_rig_post_bw(void *)
 
 	qso_opBW->value(posted_bw.c_str() );
 	qso_opBW->redraw();
-	qso_opBW->show();
 	LOG_INFO("Update BW %s", posted_bw.c_str() );
 	LOG_VERBOSE("Update BW %s", posted_bw.c_str() );
 }
@@ -675,7 +674,6 @@ void xmlrpc_rig_post_bw1(void *)
 
 	qso_opBW1->value(posted_bw1);//.c_str() );
 	qso_opBW1->redraw();
-	qso_opGROUP->show();
 	LOG_INFO("Update combo BW1 %s", posted_bw1.c_str() );
 	LOG_VERBOSE("Update combo BW1 %s", posted_bw1.c_str() );
 }
@@ -687,7 +685,6 @@ void xmlrpc_rig_post_bw2(void *)
 
 	qso_opBW2->value(posted_bw2);//.c_str() );
 	qso_opBW2->redraw();
-	qso_opGROUP->show();
 	LOG_INFO("Update combo BW2 %s", posted_bw2.c_str() );
 	LOG_VERBOSE("Update combo BW2 %s", posted_bw2.c_str() );
 }

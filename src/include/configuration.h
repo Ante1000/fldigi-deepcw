@@ -599,12 +599,21 @@
         ELEM_(bool, CWdeepcw, "CWDEEPCW",                                               \
               "DeepCW neural network decoder (400-1200 Hz model, needs onnxruntime)",   \
               false)                                                                    \
+        ELEM_(bool, CWautofill, "CWAUTOFILL",                                           \
+              "Auto-fill call, name, QTH and outgoing RST from the received CW text",     \
+              false)                                                                    \
+        ELEM_(double, CWsmeterCal, "CWSMETERCAL0",                                       \
+              "S-meter calibration of the DeepAI S/N report (dB added before S units)",   \
+              0.0)                                                                      \
+        ELEM_(int, CWdeephist, "CWDEEPHIST",                                            \
+              "DeepCW audio history for decoding backwards after the cursor moves (s)",  \
+              40)                                                                       \
         ELEM_(double, CWdeepnoise, "CWDEEPNOISE",                                       \
               "DeepCW noise level multiplier of the input normalisation (0.5..4)",      \
               2.0)                                                                      \
-        ELEM_(int, CWdeepbw, "CWDEEPBW",                                                \
+        ELEM_(int, CWdeepbw, "CWDEEPBW150",                                             \
               "DeepCW band filter width around the cursor (Hz)",                        \
-              250)                                                                      \
+              150)                                                                      \
         ELEM_(int, CWdeepdelay, "CWDEEPDELAY",                                          \
               "DeepCW decode delay in seconds (accuracy vs. latency)",                  \
               2)                                                                        \

@@ -180,6 +180,20 @@ rmode_t Rig::getMode(pbwidth_t& width, vfo_t vfo)
 	throw RigException(err);
 }
 
+bool Rig::canGetStrength()
+{
+	return rig && rig_has_get_level(rig, RIG_LEVEL_STRENGTH);
+}
+
+bool Rig::getStrength(int &db, vfo_t vfo)
+{
+	if (!canGetStrength()) return false;
+	value_t val;
+	if (rig_get_level(rig, vfo, RIG_LEVEL_STRENGTH, &val) != RIG_OK) return false;
+	db = val.i;
+	return true;
+}
+
 void Rig::setPTT(ptt_t ptt, vfo_t vfo)
 {
 	if (!canSetPTT())
