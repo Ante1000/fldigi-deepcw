@@ -4,12 +4,13 @@ This is a fork of **Fldigi 4.2.13**, the popular open-source software modem for 
 
 Unlike the classic decoder, DeepAI does not depend on signal level, squelch or a speed setting, and it copes much better with weak signals, noise and fading. A band filter around the cursor lets you separate neighbouring stations.
 
-- Bottom bar: noise level, filter bandwidth (25-700 Hz) and decode delay.
 - A click on the mode box switches between DeepAI and the classic decoder.
-- The Channels viewer has an adaptive auto-squelch.
+- Bottom bar: filter bandwidth (25-700 Hz) and decode delay.
 - Hamlib CAT control is included.
 - A Windows x64 installer is in the `dist` folder.
-
+- Added an audio history buffer for the DeepCW decoder: the last 10–180 s of received audio can be decoded backwards. Double-click a signal on the waterfall to decode its recent past.
+- The Channels viewer has now an adaptive auto-squelch.
+  
 Details: [DEEPCW.md](DEEPCW.md).
 
 ## Original Fldigi README
