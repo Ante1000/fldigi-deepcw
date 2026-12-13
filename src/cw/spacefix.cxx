@@ -19,7 +19,8 @@ const char *const STRONG[] = {
 	"CQ", "DE", "TEST", "TU", "PSE", "PLS", "TNX", "TKS", "QSL", "QTH", "QRZ", "QRM", "QRN", "QRP", "QSB", "QSO", "QSY",
 	"RST", "UR", "OP", "NAME", "AGN", "HW", "HPE", "CUAGN", "CUL", "GL", "GM", "GA", "GE", "GN", "KN", "BK", "SK", "ES",
 	"FB", "VY", "73", "88", "CPY", "HR", "RIG", "ANT", "PWR", "WX", "TEMP", "5NN", "OM", "YL", "XYL", "DX", "QRL", "QRS",
-	"QRQ", "QRT", "QRX", "QRV", "QRU", "QSX", "QSO", "RPT", "FM", "FER", "WID", "WKD", "WKG", "SRI", "HI", "HVY", 0
+	"QRQ", "QRT", "QRX", "QRV", "QRU", "QSX", "QSO", "RPT", "FM", "FER", "WID", "WKD", "WKG", "SRI", "HI", "HVY",
+	"DSW", "599", "589", "579", "569", 0
 };
 // other abbreviations from the CW list: known words, but not split off other words
 const char *const WORDS[] = {

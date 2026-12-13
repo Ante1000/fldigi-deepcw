@@ -1092,17 +1092,22 @@ void cw::deepcw_feed(const double *buf, int len)
 			got = false;
 	}
 	if (!got) txt.clear();
-	txt = spacefix::process(txt);		// "AI spacing corr." (pass-through when it is off)
 	if (!txt.empty())
 		for (size_t n = 0; n < txt.length(); n++) {
 			put_rx_char(txt[n], FTextBase::RECV);
 			autofill::rx_char(txt[n]);
 		}
-	if (progdefaults.CWspacefix && !txt.empty()) {
-		// every 6 shown words the tail of the RX text is corrected once more (on the UI thread)
+	if (progdefaults.CWspacefix) {
+		// the text is shown at once; the fragment since the last cursor / VFO move is corrected afterwards:
+		// every 6 words and 2 s after the last text (the end of a transmission)
 		static int words = 0;
-		for (size_t q = 0; q < txt.size(); q++) if (txt[q] == ' ') words++;
-		if (words >= 6) { words = 0; REQ(rx_retro, new std::string()); }
+		static long long last_ms = 0;
+		long long nowt = bf_now_ms();
+		if (!txt.empty()) {
+			for (size_t q = 0; q < txt.size(); q++) if (txt[q] == ' ') words++;
+			last_ms = nowt;
+		}
+		if (words >= 6 || (words > 0 && last_ms && nowt - last_ms > 2000)) { words = 0; last_ms = 0; REQ(rx_retro, new std::string()); }
 	}
 }
 

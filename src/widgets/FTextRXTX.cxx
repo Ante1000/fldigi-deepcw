@@ -545,6 +545,8 @@ void FTextRX::retro(const std::string &call)
 // the cursor or the VFO was moved: the text from here on belongs to another station
 void FTextRX::retro_mark(void)
 {
+	int len = tbuf->length();
+	if (len > 0 && tbuf->byte_at(len - 1) != '\n') add((unsigned int)'\n', RECV);
 	retro_anchor = tbuf->length();
 }
 

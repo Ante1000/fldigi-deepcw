@@ -3689,7 +3689,8 @@ void az_from_country();
 // AI spacing corr.: re-correct the tail of the RX text (call = confirmed call sign or empty)
 void rx_retro_mark()
 {
-	if (ReceiveText) ReceiveText->retro_mark();
+	if (!ReceiveText) return;
+	ReceiveText->retro_mark();	// (the new station starts on a new line)
 }
 
 void rx_retro(std::string *call)
