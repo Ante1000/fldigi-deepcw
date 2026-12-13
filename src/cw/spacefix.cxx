@@ -253,6 +253,74 @@ std::string process(const std::string &in)
 	return out;
 }
 
+namespace {
+void apply_call(std::vector<std::string> &t, const std::string &call, size_t &changed)
+{
+	// a confirmed call sign that is split over 2..4 words: "DL 8 E" -> "DL8E"
+	for (size_t i = 0; i < t.size(); i++) {
+		if (t[i] == call) continue;
+		for (size_t len = 2; len <= 4 && i + len <= t.size(); len++) {
+			std::string j;
+			for (size_t k = 0; k < len; k++) j += t[i + k];
+			if (j.size() > call.size()) break;
+			if (j == call) { t[i] = call; t.erase(t.begin() + i + 1, t.begin() + i + len); changed++; break; }
+		}
+	}
+	// ... or glued to a keyword: "DEDL8E" -> "DE DL8E", "DL8EK" stays (it is a call sign itself)
+	for (size_t i = 0; i < t.size(); i++) {
+		size_t k = t[i].find(call);
+		if (k == std::string::npos || t[i] == call) continue;
+		std::string before = t[i].substr(0, k), after = t[i].substr(k + call.size());
+		if (!(before.empty() || is_strong(before))) continue;
+		if (!(after.empty() || is_strong(after))) continue;
+		std::vector<std::string> p;
+		if (!before.empty()) p.push_back(before);
+		p.push_back(call);
+		if (!after.empty()) p.push_back(after);
+		t.erase(t.begin() + i);
+		t.insert(t.begin() + i, p.begin(), p.end());
+		i += p.size() - 1;
+		changed++;
+	}
+}
+}	// namespace
+
+std::string retro(const std::string &in, const std::string &call)
+{
+	std::vector<std::string> tok;
+	{
+		std::string w;
+		for (size_t i = 0; i <= in.size(); i++) {
+			if (i == in.size() || in[i] == ' ') { if (!w.empty()) { tok.push_back(w); w.clear(); } }
+			else w += in[i];
+		}
+	}
+	size_t n = tok.size(), changed = 0;
+	if (n == 0) return in;
+	std::vector<std::string> out;
+	for (size_t i = 0; i < n; i++) {
+		std::string a = tok[i];
+		if (i + 2 < n && a.size() <= 3 && tok[i+1].size() <= 3 && tok[i+2].size() <= 3 &&
+		    !is_known(a) && !is_known(tok[i+1]) && !is_known(tok[i+2])) {
+			std::string j = a + tok[i+1] + tok[i+2];
+			if (j.size() >= 4 && (is_callsign(j) || is_strong(j))) { out.push_back(j); i += 2; changed++; continue; }
+		}
+		if (i + 1 < n) {
+			std::string j = a;
+			if (try_join(j, tok[i+1])) { out.push_back(j); i++; changed++; continue; }
+		}
+		std::vector<std::string> parts = try_split(a);
+		if (!parts.empty()) { out.insert(out.end(), parts.begin(), parts.end()); changed++; continue; }
+		out.push_back(a);
+	}
+	if (call.size() >= 4) apply_call(out, call, changed);
+	// control condition: when most of the text would change, it is not text we understand
+	if (n >= 6 && changed * 5 > n * 2) return in;
+	std::string r;
+	for (size_t i = 0; i < out.size(); i++) { if (i) r += ' '; r += out[i]; }
+	return r;
+}
+
 std::string flush()
 {
 	std::string out;

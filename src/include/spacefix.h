@@ -13,6 +13,8 @@ bool enabled();
 // While enabled the last words are held back (up to ~2 s) so that fragments can still be joined.
 std::string process(const std::string &in);
 void reset();
+// corrects the tail of the text already shown (all of it at once, with 3-word joins and an optional confirmed call sign)
+std::string retro(const std::string &in, const std::string &call);
 std::string flush();	// releases the words that are held back
 
 // pure functions, used by the tests

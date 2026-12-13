@@ -1092,6 +1092,12 @@ void cw::deepcw_feed(const double *buf, int len)
 			put_rx_char(txt[n], FTextBase::RECV);
 			autofill::rx_char(txt[n]);
 		}
+	if (progdefaults.CWspacefix && !txt.empty()) {
+		// every 6 shown words the tail of the RX text is corrected once more (on the UI thread)
+		static int words = 0;
+		for (size_t q = 0; q < txt.size(); q++) if (txt[q] == ' ') words++;
+		if (words >= 6) { words = 0; REQ(rx_retro, new std::string()); }
+	}
 }
 
 int cw::rx_process(const double *buf, int len)

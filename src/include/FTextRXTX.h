@@ -61,6 +61,7 @@ public:
 	void		mark(FTextBase::TEXT_ATTR attr = CLICK_START);
 	void		clear(void);
 	void		query_clear(void);
+	void		retro(const std::string &call);	// AI spacing corr.: corrects the tail of the received text
 
 	void		setFont(Fl_Font f, int attr = NATTR);
 
@@ -121,6 +122,7 @@ protected:
 private:
 	FTextRX();
 	FTextRX(const FTextRX &t);
+	int retro_anchor;
 
 protected:
 	static Fl_Menu_Item menu[];

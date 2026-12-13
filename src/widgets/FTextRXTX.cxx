@@ -53,6 +53,7 @@
 
 #include "ascii.h"
 #include "configuration.h"
+#include "spacefix.h"
 
 #include "qrunner.h"
 
@@ -213,6 +214,7 @@ Fl_Menu_Item FTextRX::menu[] = {
 FTextRX::FTextRX(int x, int y, int w, int h, const char *l)
         : FTextView(x, y, w, h, l)
 {
+	retro_anchor = 0;
 	memcpy(menu + RX_MENU_SELECT_ALL, FTextView::menu, (FTextView::menu->size() - 1) * sizeof(*FTextView::menu));
 	context_menu = menu;
 	init_context_menu();
@@ -479,7 +481,78 @@ void FTextRX::clear(void)
 	FTextBase::clear();
 	s_text.clear();
 	s_style.clear();
+	retro_anchor = 0;
 	static_cast<MVScrollbar*>(mVScrollBar)->clear();
+}
+
+// AI spacing corr.: re-corrects the tail of the received text (from retro_anchor to the end), keeping the last 3 words
+// as the start of the next window. The window never crosses notes (<<...>>) or [hist] markers.
+void FTextRX::retro(const std::string &call)
+{
+	if (!progdefaults.CWspacefix) return;
+	int len = tbuf->length();
+	if (len <= 0) { retro_anchor = 0; return; }
+	if (retro_anchor > len || retro_anchor < 0) retro_anchor = 0;
+	int a = retro_anchor;
+	if (len - a > 600) a = len - 600;
+	char *raw = tbuf->text_range(a, len);
+	if (!raw) return;
+	std::string s(raw);
+	free(raw);
+	for (size_t i = 0; i < s.size(); i++) {
+		unsigned char c = (unsigned char)s[i];
+		if (c >= 0x80 || (c < ' ' && c != '\n')) { retro_anchor = len; return; }	// not plain CW text
+	}
+	size_t cut = 0, p;
+	if ((p = s.rfind("[hist] ")) != std::string::npos) cut = std::max(cut, p + 7);
+	if ((p = s.rfind(">>")) != std::string::npos) cut = std::max(cut, p + 2);
+	if (cut) { s.erase(0, cut); a += (int)cut; }
+	if (a > 0) {	// start at a word boundary
+		char b = tbuf->byte_at(a - 1);
+		if (b != ' ' && b != '\n') {
+			size_t q = s.find_first_of(" \n");
+			if (q == std::string::npos) return;
+			s.erase(0, q + 1); a += (int)q + 1;
+		}
+	}
+	std::string norm;
+	for (size_t i = 0; i < s.size(); i++) {
+		if (s[i] == '\n') { if (!norm.empty() && norm[norm.size() - 1] != ' ') norm += ' '; }	// a wrap inserted by the widget
+		else norm += s[i];
+	}
+	bool trail = !norm.empty() && norm[norm.size() - 1] == ' ';
+	while (!norm.empty() && norm[norm.size() - 1] == ' ') norm.erase(norm.size() - 1);
+	size_t lead = 0;
+	while (lead < norm.size() && norm[lead] == ' ') lead++;
+	if (lead) norm.erase(0, lead);
+	if (norm.empty()) return;
+	std::string cor = spacefix::retro(norm, call);
+	if (cor != norm) {
+		if (trail) cor += ' ';
+		tbuf->remove(a, len);
+		sbuf->remove(a, len);
+		int ls = tbuf->line_start(tbuf->length());
+		char *lt = tbuf->text_range(ls, tbuf->length());
+		s_text = lt ? lt : "";
+		free(lt);
+		s_style = std::string(s_text.size(), char(FTEXT_DEF + RECV));
+		insert_position(tbuf->length());
+		for (size_t i = 0; i < cor.size(); i++) add((unsigned int)(unsigned char)cor[i], RECV);
+	}
+	// the next window starts 3 words before the end
+	int L = tbuf->length();
+	int from = L > 400 ? L - 400 : 0;
+	char *t = tbuf->text_range(from, L);
+	std::string u = t ? t : "";
+	free(t);
+	int i = (int)u.size(), words = 0, pos = 0;
+	while (i > 0) {
+		while (i > 0 && (u[i-1] == ' ' || u[i-1] == '\n')) i--;
+		if (i == 0) break;
+		while (i > 0 && u[i-1] != ' ' && u[i-1] != '\n') i--;
+		if (++words == 3) { pos = i; break; }
+	}
+	retro_anchor = from + pos;
 }
 
 void FTextRX::query_clear(void)

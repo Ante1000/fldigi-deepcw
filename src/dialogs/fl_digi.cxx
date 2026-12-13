@@ -3686,12 +3686,20 @@ static void af_rst_out(const char *v)
 void az_from_country();
 
 // Applies what the auto-fill found (mask: 1 call, 2 name, 4 QTH, 8 outgoing RST). Empty value = reset to default.
+// AI spacing corr.: re-correct the tail of the RX text (call = confirmed call sign or empty)
+void rx_retro(std::string *call)
+{
+	if (ReceiveText) ReceiveText->retro(*call);
+	delete call;
+}
+
 void autofill_ui_apply(int mask, std::string *call, std::string *name, std::string *qth, std::string *rst, std::string *loc)
 {
 	if (!bWF_only) {
 		if ((mask & 1) && inpCall) {
 			inpCall->value(call->c_str());
 			inpCall->do_callback();
+			if (!call->empty() && progdefaults.CWspacefix && ReceiveText) ReceiveText->retro(*call);	// call sign confirmed
 		}
 		if (mask & 2) {
 			if (name->empty()) set_default_op();
