@@ -9,6 +9,7 @@ Unlike the classic decoder, DeepAI does not depend on signal level, squelch or a
 - Hamlib CAT control is included.
 - A Windows x64 installer is in the `dist` folder.
 - Added an audio history buffer for the DeepCW decoder: the last 10–180 s of received audio can be decoded backwards. Double-click a signal on the waterfall to decode its recent past.
+- Automatic correction of spacing in the received text.
 - The Channels viewer has now an adaptive auto-squelch.
   
 Details: [DEEPCW.md](DEEPCW.md).
