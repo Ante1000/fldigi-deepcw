@@ -1097,6 +1097,27 @@ void cw::deepcw_feed(const double *buf, int len)
 			put_rx_char(txt[n], FTextBase::RECV);
 			autofill::rx_char(txt[n]);
 		}
+	{	// SK / 73 / TU (88) followed by a pause of a few seconds: the next transmission starts on a new line
+		static std::string curw, lastw;
+		static long long last_txt = 0;
+		static bool nl_done = true;
+		long long nowt = bf_now_ms();
+		if (!txt.empty()) {
+			for (size_t q = 0; q < txt.size(); q++) {
+				if (txt[q] == ' ' || txt[q] == '\n') { if (!curw.empty()) { lastw = curw; curw.clear(); } }
+				else curw += txt[q];
+			}
+			last_txt = nowt;
+			nl_done = false;
+		} else if (!nl_done && last_txt && nowt - last_txt > 4000) {
+			const std::string &w = curw.empty() ? lastw : curw;
+			bool ends = w == "SK" || w == "TU" || w == "73" || w == "88" ||
+				(w.size() > 2 && (w.compare(w.size() - 2, 2, "73") == 0 || w.compare(w.size() - 2, 2, "88") == 0));
+			if (ends) put_rx_char('\n', FTextBase::RECV);
+			nl_done = true;
+			curw.clear(); lastw.clear();
+		}
+	}
 	if (progdefaults.CWspacefix) {
 		// the text is shown at once; the fragment since the last cursor / VFO move is corrected afterwards:
 		// every 6 words and 2 s after the last text (the end of a transmission)
