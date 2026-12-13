@@ -109,7 +109,12 @@ bool try_join(std::string &p0, const std::string &p1)
 	std::string j = p0 + p1;
 	if (is_report(j) && p0.size() == 1 && is_digit(p0[0])) { p0 = j; return true; }
 	if (p0.size() > 4 || p1.size() > 5) return false;
-	if (is_known(p0) || is_known(p1)) return false;
+	if (is_known(p0)) return false;
+	if (is_known(p1)) {
+		// e.g. "CUA" + "GN": only a longer CW abbreviation may swallow a short known tail (a call sign may not: "DL8 K" is a call sign + K)
+		if (p1.size() >= 2 && p1.size() <= 3 && j.size() >= 4 && is_strong(j) && p0.size() >= 2) { p0 = j; return true; }
+		return false;
+	}
 	if (is_callsign(j) || is_strong(j)) { p0 = j; return true; }
 	return false;
 }
