@@ -5,6 +5,7 @@
 #include <regex>
 #include <set>
 #include <algorithm>
+#include <cstring>
 
 namespace callid {
 
@@ -13,6 +14,59 @@ bool is_call(const std::string &w)
 	static const std::regex re("^([A-Z]{1,2}|[0-9][A-Z]|[A-Z][0-9])[0-9][A-Z]{1,4}(/[A-Z0-9]{1,4})?$");
 	return std::regex_match(w, re);
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// PREFIX LISTS (source: the list of "defunct" prefixes supplied by the user). To correct them later edit ONLY the
+// arrays below; every entry is the beginning of a call sign, the longest matching entry decides.
+// Priority at the same length: D (allowed) > C (penalty) > B (never).
+// ---------------------------------------------------------------------------------------------------------------
+
+// GROUP A (rules, not a list): the call sign starts with Q (not a prefix, Q codes) or with two digits (an international
+// prefix needs a letter among its first two characters). See prefix_class().
+
+// GROUP B: unassigned by ITU / historical prefixes: they must NEVER appear on the air -> such "call signs" are rejected.
+// (D5, 5M and 6Z - historical Liberia prefixes - were moved to group C because they are rarely but really used.)
+const char *const GROUP_B[] = {
+	"A1", "C1", "E1", "E8", "E9", "H1", "J1", "J9", "L1", "P1", "V1", "V9", "Y1", "Z1", "Z4", "Z5", "Z7", "Z9",
+	"S3", "S4", "S8", "H5", "T1", "T9", "4N", "YZ", "ZE",
+	"O2", "O3", "O4", "O5", "O6", "O7", "O8", "O9",
+	"X1", "X2", "X3", "X4", "X5", "X6", "X7", "X8", "X9",
+	"Y2", "Y3", "Y4", "Y5", "Y6", "Y7", "Y8", "Y9",
+	"PK", "PL", "PM", "PN", "PO",
+	"VP1", "VP3", "VP4", "VP7", "VQ1", "VQ2", "VQ3", "VQ4", "VQ5", "VQ6", "VQ7", "VQ8",
+	"VR1", "VR3", "VR4", "VR5", "VR6", "VR7", "VR8", "VR9",
+	"VS1", "VS2", "VS3", "VS4", "VS5", "VS6", "VS7", "VS8", "VS9",
+	"ZC1", "ZC2", "ZC3", "ZC5", "ZC6", "ZC7", "ZC8", "ZC9", "ZD1", "ZD2", "ZD3", "ZD4", "ZD5", "ZD6",
+	0
+};
+
+// GROUP C: allocated by ITU but not used for amateur radio, or very rarely used: the reading is accepted but weakened.
+const char *const GROUP_C[] = {
+	"D5", "5M", "6Z",					// historical Liberia prefixes (rarely used)
+	"BB", "BC", "BE", "BF", "BK", "XS",			// China
+	"3H", "3J", "3K", "3L", "3M", "3N", "3O", "3P", "3Q", "3R", "3S", "3T", "3U",
+	"4Y", "C7",						// ICAO, WMO
+	"GA", "GF", "GG", "GK", "GL", "GY", "GZ",		// United Kingdom
+	"MA", "MB", "MF", "MG", "MK", "ML", "MY", "MZ",
+	"2B", "2F", "2G", "2H", "2K", "2L", "2N", "2P", "2S", "2T", "2X", "2Y", "2Z",
+	"ZH", "ZI", "ZJ", "ZN", "ZO", "ZQ",
+	"JB", "JC", "8L", "JZ",					// Japan, Indonesia
+	"HM", "HN", "P6", "P7", "P8", "P9",			// North Korea, Iraq
+	"6A", "6B", "6P", "6Q", "6R", "6S", "6T", "6U", "6X", "7R", "8O",	// Egypt, Pakistan, Sudan, Madagascar, Algeria, Botswana
+	"FI", "FL", "FN", "FQ", "FU", "FV", "FZ", "TH", "TQ", "TV", "TW",	// France
+	"VH", "VM", "VN", "VZ",					// Australia
+	0
+};
+
+// GROUP D: really used, never penalised (they also win over a shorter B / C entry).
+const char *const GROUP_D[] = {
+	"A8", "5O", "D3", "L2", "L3", "L4", "L5", "L6", "L7", "L8", "L9", "5Q", "6O", "XW", "RB", "9E", "9F", "5S", "6C",
+	"ZC4", "ZD7", "ZD8", "ZD9", "T4", "Z6", "O1", "S1", "U1", "U2", "U3", "U4", "U5", "U6", "U7", "U8", "U9",
+	"GE", "GX", "GV", "GR", "GO", "GQ", "MO", "MQ", "MR", "MV", "2O", "2Q", "2R", "2V", "2A", "2C", "8K", "8M", "FX", "FW",
+	"7A", "7B", "7C", "7D", "7E", "7F", "7G", "7H", "7I", "8A", "8B", "8C", "8D", "8E", "8F", "8G", "8H", "8I",
+	"YB", "YC", "YD", "YE", "YF", "YG", "YH", "VK", "VJ", "VL", "VI", "AX",
+	0
+};
 
 namespace {
 
@@ -84,6 +138,32 @@ double wdist(const std::string &a, const std::string &b)
 	return d[n][m];
 }
 
+int prefix_class(const std::string &call)
+{
+	std::string c = call;
+	size_t sl = c.find('/');
+	if (sl != std::string::npos) {		// PREFIX/CALL or CALL/SUFFIX: the longer part is the base
+		std::string a = c.substr(0, sl), b = c.substr(sl + 1);
+		c = a.size() >= b.size() ? a : b;
+	}
+	if (c.empty()) return 0;
+	if (c[0] == 'Q') return 1;						// group A
+	if (c.size() >= 2 && c[0] >= '0' && c[0] <= '9' && c[1] >= '0' && c[1] <= '9') return 1;	// group A
+	size_t lb = 0, lc = 0, ld = 0;
+	for (const char *const *p = GROUP_B; *p; p++) { size_t n = strlen(*p); if (c.compare(0, n, *p) == 0) lb = std::max(lb, n); }
+	for (const char *const *p = GROUP_C; *p; p++) { size_t n = strlen(*p); if (c.compare(0, n, *p) == 0) lc = std::max(lc, n); }
+	for (const char *const *p = GROUP_D; *p; p++) { size_t n = strlen(*p); if (c.compare(0, n, *p) == 0) ld = std::max(ld, n); }
+	if (ld && ld >= lb && ld >= lc) return 0;
+	if (lc && lc >= lb) return 2;
+	if (lb) return 1;
+	return 0;
+}
+
+bool is_call_rx(const std::string &w)
+{
+	return is_call(w) && prefix_class(w) != 1;
+}
+
 namespace {
 
 struct reading { std::string s; double w; bool clean; };
@@ -110,17 +190,17 @@ void repairs(const std::string &t, double w, bool (*plausible)(const std::string
 		for (size_t k = 0; k < alpha.size(); k++) {		// substitution of a similar character
 			if (alpha[k] == t[i] || subcost(t[i], alpha[k]) > 0.5) continue;
 			std::string c = t; c[i] = alpha[k];
-			if (is_call(c) && (!plausible || plausible(c)) && seen.insert(c).second) out.push_back({ c, w, false });
+			if (is_call_rx(c) && (!plausible || plausible(c)) && seen.insert(c).second) out.push_back({ c, w, false });
 		}
 		if (t[i] == 'E' || t[i] == 'T' || t[i] == 'I') {	// an invented short character
 			std::string c = t; c.erase(i, 1);
-			if (is_call(c) && (!plausible || plausible(c)) && seen.insert(c).second) out.push_back({ c, w, false });
+			if (is_call_rx(c) && (!plausible || plausible(c)) && seen.insert(c).second) out.push_back({ c, w, false });
 		}
 	}
 	for (size_t i = 0; i <= t.size(); i++)			// a lost short character
 		for (size_t k = 0; k < 2; k++) {
 			std::string c = t; c.insert(i, 1, k ? 'T' : 'E');
-			if (is_call(c) && (!plausible || plausible(c)) && seen.insert(c).second) out.push_back({ c, w * 0.85, false });
+			if (is_call_rx(c) && (!plausible || plausible(c)) && seen.insert(c).second) out.push_back({ c, w * 0.85, false });
 		}
 }
 
@@ -140,7 +220,9 @@ void collect(const std::vector<std::string> &w, const std::string &mycall, bool 
 			double wt = slot ? 2.0 : 1.0;
 			if (k > 0) wt *= 0.9;			// words joined from pieces
 			if (is_call(c)) {
-				out.push_back({ c, wt, true });
+				int pc = prefix_class(c);
+				if (pc == 1) continue;			// a prefix that never appears on the air
+				out.push_back({ c, pc == 2 ? wt * 0.5 : wt, true });
 			} else if (k <= 1 && (slot || (c.size() >= 4 && c.find_first_of("0123456789") != std::string::npos))) {
 				repairs(c, wt * (slot ? 0.45 : 0.3), plausible, out);	// (a repair is weaker evidence than a clean reading)
 			}

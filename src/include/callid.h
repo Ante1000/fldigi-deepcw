@@ -9,6 +9,11 @@ namespace callid {
 
 // syntax of a call sign (also with /P etc.)
 bool is_call(const std::string &w);
+// Prefix rules (RX text only; the Call field is not checked). Class of a call sign:
+//   0 = normal, 1 = never on the air (group A + B of the prefix lists in callid.cxx), 2 = allocated but unused (group C, penalty)
+int prefix_class(const std::string &call);
+// call sign syntax and a prefix that can be heard on the bands (class != 1)
+bool is_call_rx(const std::string &w);
 // distance between two strings; substitutions between letters with similar Morse code are cheap
 double wdist(const std::string &a, const std::string &b);
 

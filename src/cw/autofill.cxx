@@ -92,7 +92,7 @@ std::string rst_for(double snr)
 static bool is_call(const std::string &w)
 {
 	static const std::regex re("^([A-Z]{1,2}|[0-9][A-Z]|[A-Z][0-9])[0-9][A-Z]{1,4}(/[A-Z0-9]{1,4})?$");
-	return std::regex_match(w, re);
+	return std::regex_match(w, re) && callid::prefix_class(w) != 1;	// RX text only: prefixes that never appear are rejected
 }
 
 // Maidenhead locator: AA00 or AA00aa (field letters A-R, subsquare letters A-X)

@@ -1,6 +1,7 @@
 // AI spacing correction, see spacefix.h
 #include <config.h>
 #include "spacefix.h"
+#include "callid.h"
 #include <cctype>
 #include <chrono>
 #include <deque>
@@ -68,6 +69,7 @@ bool base_call(const std::string &s)
 
 bool is_callsign(const std::string &s)
 {
+	if (callid::prefix_class(s) == 1) return false;	// RX text only
 	size_t slash = s.find('/');
 	if (slash == std::string::npos) return base_call(s);
 	// CALL/SUFFIX (P, M, MM, A, QRP, 0-9) or PREFIX/CALL

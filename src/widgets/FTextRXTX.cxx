@@ -566,7 +566,7 @@ void FTextRX::mark_calls(void)
 		size_t b = i;
 		while (i < n && (((unsigned char)s[i] >= 'A' && (unsigned char)s[i] <= 'Z') || ((unsigned char)s[i] >= '0' && (unsigned char)s[i] <= '9') || s[i] == '/')) i++;
 		bool cut = (b == 0 && from > 0);	// the first word may be cut
-		bool call = !cut && callid::is_call(s.substr(b, i - b));
+		bool call = !cut && callid::is_call_rx(s.substr(b, i - b));
 		for (size_t k = b; k < i; k++) {
 			if (call && old[k] == rc) nw[k] = cc;
 			else if (!call && old[k] == cc) nw[k] = rc;
