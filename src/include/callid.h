@@ -7,7 +7,23 @@
 
 namespace callid {
 
-// syntax of a call sign (also with /P etc.)
+// Parts of a call sign. Forms: BASE, BASE/SUFFIX (P, M, MM, QRP, 3, ...), PREFIX/BASE and PREFIX/BASE/SUFFIX.
+struct parts {
+	std::string prefix;	// the whole prefix left of the first slash, e.g. "EA8", "SP", "F7", "VK9X" (empty if there is none)
+	std::string core;	// prefix without the digit and the tail: "EA", "SP", "F", "VK"
+	std::string digit;	// the digit of the prefix, e.g. "8" (may be empty: "SP")
+	std::string tail;	// letter after the digit of the prefix, e.g. "X" in VK9X (may be empty)
+	std::string base;	// the call sign itself, e.g. "DL8E"
+	std::string suffix;	// text after the last slash of BASE/SUFFIX, e.g. "P"
+};
+// Splits a plain call sign into prefix characters, the digit and the suffix letters: "DL8E" -> DL, 8, E (false if it is not one).
+// (the one routine that separates a prefix from its digit; used for the base call and for the prefix before a slash)
+bool split_base(const std::string &s, std::string &pre, std::string &digit, std::string &suf);
+// Splits a prefix written before a slash: "EA8" -> EA, 8, ""; "F7" -> F, 7; "SP" -> SP; "VK9X" -> VK, 9, X; "3D2" -> 3D, 2
+bool split_prefix(const std::string &s, std::string &core, std::string &digit, std::string &tail);
+// Splits a call sign in any of the forms above (syntax only). If 'known' is given the prefix must also be known (e.g. DXCC).
+bool split_call(const std::string &w, parts &p, bool (*known)(const std::string &) = 0);
+// syntax of a call sign (also with /P etc. or with a prefix: EA8/DL8E)
 bool is_call(const std::string &w);
 // Prefix rules (RX text only; the Call field is not checked). Class of a call sign:
 //   0 = normal, 1 = never on the air (group A + B of the prefix lists in callid.cxx), 2 = allocated but unused (group C, penalty)

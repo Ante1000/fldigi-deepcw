@@ -2,6 +2,7 @@
 #include <config.h>
 #include "spacefix.h"
 #include "callid.h"
+#include <algorithm>
 #include <cctype>
 #include <chrono>
 #include <deque>
@@ -40,47 +41,14 @@ bool is_alpha(char c) { return c >= 'A' && c <= 'Z'; }
 bool is_digit(char c) { return c >= '0' && c <= '9'; }
 bool is_alnum(char c) { return is_alpha(c) || is_digit(c); }
 
-// base call sign: [prefix: 1-2 letters, or digit+letter, or letter+digit] digit [1-4 letters], e.g. DL8E, F4VTS, 4U1UN, W1AW, SP9ABC
-bool base_call(const std::string &s)
-{
-	size_t n = s.size();
-	if (n < 3 || n > 7) return false;
-	for (size_t i = 0; i < n; i++) if (!is_alnum(s[i])) return false;
-	// find the digit that ends the prefix: the last digit that is followed only by letters (1..4)
-	size_t d = n;
-	for (size_t i = 0; i < n; i++) if (is_digit(s[i])) d = i;		// last digit
-	if (d == n) return false;
-	size_t suffix = n - d - 1;
-	if (suffix < 1 || suffix > 4) return false;
-	for (size_t i = d + 1; i < n; i++) if (!is_alpha(s[i])) return false;
-	// prefix: 1..3 chars before the last digit, containing at least one letter
-	size_t pre = d;
-	if (pre < 1 || pre > 3) return false;
-	bool letter = false;
-	for (size_t i = 0; i < pre; i++) if (is_alpha(s[i])) letter = true;
-	if (!letter) return false;
-	// the first character of a prefix like "4U" / "9A" may be a digit, then a letter must follow
-	if (is_digit(s[0]) && !(pre >= 2 && is_alpha(s[1]))) return false;
-	if (pre == 3 && !(is_digit(s[0]) || is_digit(s[1]) ) ) return false;	// 3 letters in front are not a prefix
-	return true;
-}
-
 }	// namespace
 
+// BASE, BASE/SUFFIX and PREFIX/BASE (SP/DL8E, F7/DL8E, EA8/DL8E ...): syntax from callid::split_call
 bool is_callsign(const std::string &s)
 {
 	if (callid::prefix_class(s) == 1) return false;	// RX text only
-	size_t slash = s.find('/');
-	if (slash == std::string::npos) return base_call(s);
-	// CALL/SUFFIX (P, M, MM, A, QRP, 0-9) or PREFIX/CALL
-	std::string a = s.substr(0, slash), b = s.substr(slash + 1);
-	if (a.empty() || b.empty() || b.find('/') != std::string::npos) return false;
-	if (base_call(a)) {
-		if (b == "P" || b == "M" || b == "MM" || b == "A" || b == "QRP" || (b.size() == 1 && is_digit(b[0]))) return true;
-		return base_call(b);
-	}
-	if (base_call(b)) return a.size() >= 1 && a.size() <= 3;
-	return false;
+	callid::parts p;
+	return callid::split_call(s, p);
 }
 
 namespace {
@@ -257,16 +225,43 @@ std::string process(const std::string &in)
 }
 
 namespace {
+// A PREFIX/CALL broken up by spaces: "EA 8 / DL8E", "SP /DL8E", "F7/ DL8E" (2..4 tokens with exactly one slash whose
+// concatenation is a valid PREFIX/CALL; the prefix is separated from its digit by callid::split_call). Returns the
+// number of tokens used (0 = nothing to join).
+size_t join_prefix_call(const std::vector<std::string> &tok, size_t i, std::string &out)
+{
+	std::string j;
+	for (size_t len = 1; len <= 4 && i + len <= tok.size(); len++) {
+		const std::string &t = tok[i + len - 1];
+		if (t.size() > 8) return 0;
+		j += t;
+		if (j.size() > 14) return 0;
+		if (len < 2 || std::count(j.begin(), j.end(), '/') != 1) continue;
+		callid::parts p;
+		if (!callid::split_call(j, p) || p.prefix.empty() || callid::prefix_class(j) == 1) continue;
+		bool ok = true;
+		for (size_t k = 0; k + 1 < len; k++) if (is_known(tok[i + k])) ok = false;	// only the pieces of one call sign
+		if (!ok) continue;
+		out = j;
+		return len;
+	}
+	return 0;
+}
+
 void apply_call(std::vector<std::string> &t, const std::string &call, size_t &changed)
 {
-	// a confirmed call sign that is split over 2..4 words: "DL 8 E" -> "DL8E"
+	// a confirmed call sign that is split over 2..4 words: "DL 8 E" -> "DL8E", "EA8 DL8E" -> "EA8/DL8E" (a missing slash too)
+	std::string flat = call;
+	flat.erase(std::remove(flat.begin(), flat.end(), '/'), flat.end());
 	for (size_t i = 0; i < t.size(); i++) {
 		if (t[i] == call) continue;
 		for (size_t len = 2; len <= 4 && i + len <= t.size(); len++) {
 			std::string j;
 			for (size_t k = 0; k < len; k++) j += t[i + k];
-			if (j.size() > call.size()) break;
-			if (j == call) { t[i] = call; t.erase(t.begin() + i + 1, t.begin() + i + len); changed++; break; }
+			std::string jf = j;
+			jf.erase(std::remove(jf.begin(), jf.end(), '/'), jf.end());
+			if (jf.size() > flat.size()) break;
+			if (jf == flat) { t[i] = call; t.erase(t.begin() + i + 1, t.begin() + i + len); changed++; break; }
 		}
 	}
 	// ... or glued to a keyword: "DEDL8E" -> "DE DL8E", "DL8EK" stays (it is a call sign itself)
@@ -303,6 +298,11 @@ std::string retro(const std::string &in, const std::string &call)
 	std::vector<std::string> out;
 	for (size_t i = 0; i < n; i++) {
 		std::string a = tok[i];
+		{
+			std::string pj;
+			size_t used = join_prefix_call(tok, i, pj);
+			if (used) { out.push_back(pj); i += used - 1; changed++; continue; }
+		}
 		if (i + 2 < n && a.size() <= 3 && tok[i+1].size() <= 3 && tok[i+2].size() <= 3 &&
 		    !is_known(a) && !is_known(tok[i+1]) && !is_known(tok[i+2])) {
 			std::string j = a + tok[i+1] + tok[i+2];
@@ -310,7 +310,9 @@ std::string retro(const std::string &in, const std::string &call)
 		}
 		if (i + 1 < n) {
 			std::string j = a;
-			if (try_join(j, tok[i+1])) { out.push_back(j); i++; changed++; continue; }
+			size_t used = 0;
+			while (used < 3 && i + used + 1 < n && try_join(j, tok[i + used + 1])) used++;	// ("OK1DF" "/" "DL8E" joins twice)
+			if (used) { out.push_back(j); i += used; changed++; continue; }
 		}
 		std::vector<std::string> parts = try_split(a);
 		if (!parts.empty()) { out.insert(out.end(), parts.begin(), parts.end()); changed++; continue; }

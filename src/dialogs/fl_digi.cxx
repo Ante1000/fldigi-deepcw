@@ -119,6 +119,7 @@ extern Fl_Scroll       *wefax_pic_rx_scroll;
 
 #include "autofill.h"
 #include "spacefix.h"
+#include "callid.h"
 #include "smeter.h"
 #include "pwrmeter.h"
 
@@ -3704,12 +3705,25 @@ void rx_retro(std::string *call)
 	delete call;
 }
 
+void cb_country(Fl_Widget *w, void*);
+
 void autofill_ui_apply(int mask, std::string *call, std::string *name, std::string *qth, std::string *rst, std::string *loc)
 {
 	if (!bWF_only) {
 		if ((mask & 1) && inpCall) {
 			inpCall->value(call->c_str());
 			inpCall->do_callback();
+			// PREFIX/CALL (EA8/DL8E, SP/DL8E, F7/DL8E): the country is the one of the prefix before the slash
+			callid::parts cp;
+			if (cboCountry && callid::split_call(*call, cp) && !cp.prefix.empty()) {
+				const struct dxcc *e = dxcc_lookup(cp.prefix.c_str());
+				if (e && e->country) {
+					std::string cn = e->country;
+					if (cn.find("United States") != std::string::npos) cn = "USA";
+					cboCountry->value(cn.c_str());
+					cb_country(cboCountry, 0);
+				}
+			}
 			if (!call->empty() && progdefaults.CWspacefix && ReceiveText) ReceiveText->retro(*call);	// call sign confirmed
 		}
 		if (mask & 2) {

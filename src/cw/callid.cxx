@@ -9,10 +9,79 @@
 
 namespace callid {
 
+bool split_base(const std::string &s, std::string &pre, std::string &digit, std::string &suf)
+{
+	static const std::regex re("^([A-Z]{1,2}|[0-9][A-Z]|[A-Z][0-9])([0-9])([A-Z]{1,4})$");
+	std::smatch m;
+	if (!std::regex_match(s, m, re)) return false;
+	pre = m[1]; digit = m[2]; suf = m[3];
+	return true;
+}
+
+bool split_prefix(const std::string &s, std::string &core, std::string &digit, std::string &tail)
+{
+	// letters (1-2) | digit+letter | letter+digit, then an optional digit and an optional letter (VK9X, 3D2, T88)
+	static const std::regex re1("^([A-Z]{1,2})([0-9])?([A-Z])?$");
+	static const std::regex re2("^([0-9][A-Z])([0-9])?([A-Z])?$");
+	static const std::regex re3("^([A-Z][0-9])([0-9])([A-Z])?$");
+	std::smatch m;
+	if (s.size() > 5 || !(std::regex_match(s, m, re1) || std::regex_match(s, m, re2) || std::regex_match(s, m, re3))) return false;
+	core = m[1]; digit = m[2]; tail = m[3];
+	if (digit.empty() && !tail.empty()) return false;	// a letter after the core without a digit is not a prefix (XYZ)
+	return true;
+}
+
+static bool suffix_ok(const std::string &b)
+{
+	if (b.empty() || b.size() > 4) return false;
+	for (size_t i = 0; i < b.size(); i++) if (!((b[i] >= 'A' && b[i] <= 'Z') || (b[i] >= '0' && b[i] <= '9'))) return false;
+	return true;
+}
+
+bool split_call(const std::string &w, parts &p, bool (*known)(const std::string &))
+{
+	p = parts();
+	std::vector<std::string> v;
+	size_t st = 0;
+	for (;;) {
+		size_t q = w.find('/', st);
+		v.push_back(w.substr(st, q == std::string::npos ? std::string::npos : q - st));
+		if (q == std::string::npos) break;
+		st = q + 1;
+	}
+	if (v.size() > 3) return false;
+	for (size_t i = 0; i < v.size(); i++) if (v[i].empty()) return false;
+	std::string a, b, c;
+	if (v.size() == 1) {
+		if (!split_base(v[0], a, b, c)) return false;
+		p.base = v[0];
+		return true;
+	}
+	// PREFIX/BASE(/SUFFIX): the part left of the slash is a prefix, the part after it a call sign. A left part that is
+	// itself a call sign (EA8A/DL8E) is read as BASE/SUFFIX - the same as before; the DXCC lookup of the whole string
+	// still finds the prefix country in that case.
+	if (split_base(v[1], a, b, c) && !split_base(v[0], a, b, c)) {
+		std::string core, digit, tail;
+		if (!split_prefix(v[0], core, digit, tail)) return false;
+		if (v.size() == 3 && !suffix_ok(v[2])) return false;
+		if (known && !known(v[0])) return false;
+		p.prefix = v[0]; p.core = core; p.digit = digit; p.tail = tail;
+		p.base = v[1];
+		if (v.size() == 3) p.suffix = v[2];
+		return true;
+	}
+	// BASE/SUFFIX
+	if (v.size() == 2 && split_base(v[0], a, b, c) && suffix_ok(v[1])) {
+		p.base = v[0]; p.suffix = v[1];
+		return true;
+	}
+	return false;
+}
+
 bool is_call(const std::string &w)
 {
-	static const std::regex re("^([A-Z]{1,2}|[0-9][A-Z]|[A-Z][0-9])[0-9][A-Z]{1,4}(/[A-Z0-9]{1,4})?$");
-	return std::regex_match(w, re);
+	parts p;
+	return split_call(w, p);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -138,14 +207,29 @@ double wdist(const std::string &a, const std::string &b)
 	return d[n][m];
 }
 
+static int class_of(const std::string &c);
+
 int prefix_class(const std::string &call)
 {
+	parts p;
+	if (split_call(call, p)) {
+		// PREFIX/CALL: both are checked (the prefix before the slash and the call sign itself); the worse class wins
+		int cb = class_of(p.base);
+		int cp = p.prefix.empty() ? 0 : class_of(p.prefix);
+		if (cb == 1 || cp == 1) return 1;
+		return (cb == 2 || cp == 2) ? 2 : 0;
+	}
 	std::string c = call;
 	size_t sl = c.find('/');
-	if (sl != std::string::npos) {		// PREFIX/CALL or CALL/SUFFIX: the longer part is the base
+	if (sl != std::string::npos) {		// not a call sign syntax: the longer part is classified
 		std::string a = c.substr(0, sl), b = c.substr(sl + 1);
 		c = a.size() >= b.size() ? a : b;
 	}
+	return class_of(c);
+}
+
+static int class_of(const std::string &c)
+{
 	if (c.empty()) return 0;
 	if (c[0] == 'Q') return 1;						// group A
 	if (c.size() >= 2 && c[0] >= '0' && c[0] <= '9' && c[1] >= '0' && c[1] <= '9') return 1;	// group A
@@ -166,7 +250,7 @@ bool is_call_rx(const std::string &w)
 
 namespace {
 
-struct reading { std::string s; double w; bool clean; };
+struct reading { std::string s; double w; bool clean; bool slot; std::string bs; };	// bs: the same call without the prefix (PREFIX/CALL readings only)
 
 bool is_alnum_str(const std::string &s)
 {
@@ -210,10 +294,11 @@ void collect(const std::vector<std::string> &w, const std::string &mycall, bool 
 		bool slot = i > 0 && (w[i-1] == "DE" || w[i-1] == "CQ" || w[i-1] == "DX" || w[i-1] == "TEST");
 		std::string j;
 		if (keyword(w[i])) continue;
-		for (size_t k = 0; k < 3 && i + k < w.size(); k++) {
+		for (size_t k = 0; k < 4 && i + k < w.size(); k++) {
 			if (keyword(w[i + k]) && k > 0) break;
 			j += w[i + k];
-			if (j.size() > 12) break;
+			if (j.size() > 14) break;
+			if (k == 3 && j.find('/') == std::string::npos) break;		// 4 pieces only for a broken PREFIX / CALL: EA 8 / DL8E
 			std::string c = j;
 			if (k == 0 && c.size() > 4 && c.compare(0, 2, "CQ") == 0) c = c.substr(2);	// CQIK6NHA
 			if (!is_alnum_str(c) || c == mycall) continue;
@@ -222,7 +307,13 @@ void collect(const std::vector<std::string> &w, const std::string &mycall, bool 
 			if (is_call(c)) {
 				int pc = prefix_class(c);
 				if (pc == 1) continue;			// a prefix that never appears on the air
-				out.push_back({ c, pc == 2 ? wt * 0.5 : wt, true });
+				parts pp;
+				std::string bs;
+				if (split_call(c, pp) && !pp.prefix.empty()) {		// PREFIX/CALL: the prefix has to be known (DXCC) as well
+					if (plausible && !plausible(pp.prefix)) continue;
+					bs = pp.suffix.empty() ? pp.base : pp.base + "/" + pp.suffix;
+				}
+				out.push_back({ c, pc == 2 ? wt * 0.5 : wt, true, slot, bs });
 			} else if (k <= 1 && (slot || (c.size() >= 4 && c.find_first_of("0123456789") != std::string::npos))) {
 				repairs(c, wt * (slot ? 0.45 : 0.3), plausible, out);	// (a repair is weaker evidence than a clean reading)
 			}
@@ -243,6 +334,14 @@ double support(const std::string &c, const std::vector<reading> &rs, bool (*plau
 {
 	double s = 0;
 	for (size_t i = 0; i < rs.size(); i++) s += rs[i].w * f(wdist(c, rs[i].s));
+	// PREFIX/CALL and CALL support each other (half of the weight): "SP/DL8E" says DL8E, "DL8E" does not contradict "SP/DL8E"
+	parts pc;
+	const bool pre = c.find('/') != std::string::npos && split_call(c, pc) && !pc.prefix.empty();
+	const std::string cb = pre ? (pc.suffix.empty() ? pc.base : pc.base + "/" + pc.suffix) : c;
+	for (size_t i = 0; i < rs.size(); i++) {
+		if (pre && rs[i].s == cb) s += rs[i].w * 0.5;
+		else if (!pre && !rs[i].bs.empty() && rs[i].bs == c) s += rs[i].w * 0.5;
+	}
 	if (plausible && plausible(c)) s += 0.3;
 	for (size_t i = 0; i < rs.size(); i++) if (rs[i].clean && rs[i].s == c) { s += 0.6; break; }	// really received, not only repaired
 	return s;
@@ -260,6 +359,28 @@ std::string best_call(const std::vector<std::string> &words, const std::string &
 		if (!done.insert(rs[i].s).second) continue;
 		double s = support(rs[i].s, rs, plausible);
 		if (s > bs + 1e-9 || (fabs(s - bs) < 1e-9 && rs[i].s.size() > best.size())) { bs = s; best = rs[i].s; }
+	}
+	// Is the slash of a PREFIX/CALL reading really there (not a reception error)? Only if the same reading was received at
+	// least twice, or once at the place where a call sign is announced (after DE / CQ). Otherwise only the call is used.
+	parts p;
+	if (!best.empty() && best.find('/') != std::string::npos && split_call(best, p) && !p.prefix.empty()) {
+		int cnt = 0; bool slot = false;
+		for (size_t i = 0; i < rs.size(); i++) if (rs[i].clean && rs[i].s == best) { cnt++; if (rs[i].slot) slot = true; }
+		if (cnt < 2 && !slot) {
+			best = p.suffix.empty() ? p.base : p.base + "/" + p.suffix;
+			bs = support(best, rs, plausible);
+		}
+	}
+	// A confirmed PREFIX/CALL reading wins over the plain call it contains (SP/DL8E over DL8E) if it has enough evidence of its own.
+	if (!best.empty() && best.find('/') == std::string::npos) {
+		std::string pick; double pk = 0;
+		for (size_t i = 0; i < rs.size(); i++) {
+			if (!rs[i].clean || rs[i].bs != best) continue;
+			int cnt = 0; bool slot = false; double own = 0.6;
+			for (size_t k = 0; k < rs.size(); k++) if (rs[k].clean && rs[k].s == rs[i].s) { cnt++; own += rs[k].w; if (rs[k].slot) slot = true; }
+			if ((cnt >= 2 || slot) && own >= 2.2 && own > pk) { pk = own; pick = rs[i].s; }
+		}
+		if (!pick.empty()) { best = pick; bs = std::max(bs, support(best, rs, plausible)); }
 	}
 	if (sup) *sup = bs;
 	return best;
