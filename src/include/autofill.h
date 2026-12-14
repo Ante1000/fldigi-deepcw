@@ -29,6 +29,10 @@ bool take_history_request();
 void new_station();			// the cursor moved to another station: forget and clear what was filled, re-baseline now
 bool qsy_recent();			// the QSY button was used a moment ago
 void reset_state();			// new QSO (Clear / Save): forget what was written, keep the fields
+// Fields typed (or clicked) by the operator are never overwritten or cleared by the auto-fill (mask: 1 call, 2 name, 4 QTH,
+// 8 outgoing RST, 16 locator). Called from the UI thread; the lock is released when the field is emptied, when it goes back
+// to what the auto-fill wrote, on Clear / Save and when the cursor / VFO moves to another station.
+void user_edit(int mask, bool edited);
 bool take_snr_reset();			// true once after a frequency change: the S/N history should be dropped
 
 }

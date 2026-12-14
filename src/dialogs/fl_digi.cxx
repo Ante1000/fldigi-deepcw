@@ -3634,6 +3634,8 @@ Fl_Input2* log_fields[] = {
 Fl_Check_Button *btnAutoFill = (Fl_Check_Button *)0;
 Fl_Check_Button *btnSpaceFix = (Fl_Check_Button *)0;
 Fl_Box *SnBox = (Fl_Box *)0;
+Fl_Box *CtyWarn = (Fl_Box *)0;		// small red "cty.dat missing" at the right of the signal bar (DeepAI bar)
+void cty_warn_update();			// fl_digi_main.cxx
 
 static void set_sn_label(std::string *t)
 {
@@ -3686,6 +3688,52 @@ static void af_rst_out(const char *v)
 
 void az_from_country();
 
+// ---- fields edited by the operator: the auto-fill leaves them alone -------------------------------------------------
+// af_written: what the auto-fill (or the logbook lookup that follows a new call) put into the field; af_seen: the last value
+// seen by af_watch. A field that changes to something else than that is the operator's (typed or clicked in the RX text).
+static std::string af_written[5], af_seen[5];
+static const int af_masks[5] = { 1, 2, 4, 8, 16 };		// call, name, QTH, outgoing RST, locator
+static Fl_Input2 *af_widget(int i)
+{
+	switch (i) {
+	case 0: return inpCall;
+	case 1: return inpName;
+	case 2: return inpQth;
+	case 3: return inpRstOut;
+	default: return inpLoc;
+	}
+}
+static std::string af_default(int i)
+{
+	if (i == 1) return "OM";
+	if (i == 3) return progdefaults.RSTdefault ? "599" : "";
+	return "";
+}
+static void af_note(int i)
+{
+	Fl_Input2 *w = af_widget(i);
+	if (w) af_written[i] = af_seen[i] = w->value();
+}
+static void af_ui_reset()
+{
+	for (int i = 0; i < 5; i++) af_written[i].clear();
+}
+static void af_watch(void *)
+{
+	Fl::repeat_timeout(0.25, af_watch);
+	cty_warn_update();
+	if (bWF_only) return;
+	for (int i = 0; i < 5; i++) {
+		Fl_Input2 *w = af_widget(i);
+		if (!w) continue;
+		std::string cur = w->value();
+		if (cur == af_seen[i]) continue;
+		af_seen[i] = cur;
+		bool mine = cur.empty() || cur == af_default(i) || cur == af_written[i];
+		autofill::user_edit(af_masks[i], !mine);
+	}
+}
+
 // Applies what the auto-fill found (mask: 1 call, 2 name, 4 QTH, 8 outgoing RST). Empty value = reset to default.
 // AI spacing corr.: re-correct the tail of the RX text (call = confirmed call sign or empty)
 void rx_mark_calls()
@@ -3711,8 +3759,14 @@ void autofill_ui_apply(int mask, std::string *call, std::string *name, std::stri
 {
 	if (!bWF_only) {
 		if ((mask & 1) && inpCall) {
+			std::string pre_name = inpName ? inpName->value() : "", pre_qth = inpQth ? inpQth->value() : "", pre_loc = inpLoc ? inpLoc->value() : "";
 			inpCall->value(call->c_str());
 			inpCall->do_callback();
+			af_note(0);
+			// the logbook lookup after a new call may have filled name / QTH / locator: that is not the operator's work
+			if (inpName && pre_name != inpName->value()) af_note(1);
+			if (inpQth && pre_qth != inpQth->value()) af_note(2);
+			if (inpLoc && pre_loc != inpLoc->value()) af_note(4);
 			// PREFIX/CALL (EA8/DL8E, SP/DL8E, F7/DL8E): the country is the one of the prefix before the slash
 			callid::parts cp;
 			if (cboCountry && callid::split_call(*call, cp) && !cp.prefix.empty()) {
@@ -3729,18 +3783,23 @@ void autofill_ui_apply(int mask, std::string *call, std::string *name, std::stri
 		if (mask & 2) {
 			if (name->empty()) set_default_op();
 			else if (inpName) { inpName->value(name->c_str()); inpName->do_callback(); }
+			af_note(1);
 		}
 		if ((mask & 4) && inpQth) {
 			inpQth->value(qth->c_str());
 			inpQth->do_callback();
+			af_note(2);
 		}
 		if ((mask & 16) && inpLoc) {
 			inpLoc->value(loc->c_str());
 			if (loc->empty()) { az_from_country(); }
 			else inpLoc->do_callback();	// the callback also calculates the azimuth (Az)
+			af_note(4);
 		}
-		if (mask & 8)
+		if (mask & 8) {
 			af_rst_out(rst->empty() ? (progdefaults.RSTdefault ? "599" : "") : rst->c_str());
+			af_note(3);
+		}
 	}
 	delete call; delete name; delete qth; delete rst; delete loc;
 }
@@ -3804,6 +3863,7 @@ void clearQSO()
 	updateOutSerNo();
 	set_default_op();
 	update_region_fields();
+	af_ui_reset();
 	autofill::reset_state();
 }
 
@@ -4435,6 +4495,7 @@ void qso_save_now()
 	if (progdefaults.ClearOnSave)
 		clearQSO();
 	set_default_op();
+	af_ui_reset();
 	autofill::reset_state();
 }
 
@@ -9334,6 +9395,7 @@ void create_fl_digi_main(int argc, char** argv)
 	update_region_fields();
 	if (btnAutoFill) autofill::enable(progdefaults.CWautofill);
 	spacefix::enable(progdefaults.CWspacefix);
+	Fl::add_timeout(0.25, af_watch);	// operator edits of the logging fields, cty.dat warning
 
 #if defined(__WOE32__)
 #  ifndef IDI_ICON

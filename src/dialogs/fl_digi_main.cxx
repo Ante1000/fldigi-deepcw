@@ -63,6 +63,8 @@ void show_sizes()
 		#define cbwidth 2
 	#endif
 
+void cty_warn_update();
+
 // Status group A: Status2 / DeepAI counters on the left, signal bar (svu) shortened ~2.1x
 // compared to the old full-width bar. The remaining width is left empty.
 class Status_group_A : public Fl_Group {
@@ -88,12 +90,32 @@ public:
 		}
 		if (VuMeter) VuMeter->resize(left + off, svu->y(), sw - off - 2, svu->h());
 		if (StatusBar) StatusBar->resize(left + off, svu->y(), sw - off - 2, svu->h());
+		// small warning in the free space at the right of the signal bar
+		if (CtyWarn) {
+			int fx = left + sw + 6, fw = x() + w() - fx - 2;
+			CtyWarn->resize(fx, svu->y(), fw > 0 ? fw : 0, svu->h());
+			cty_warn_update();
+		}
 	}
 	void resize(int X, int Y, int W, int H) {
 		Fl_Group::resize(X, Y, W, H);
 		layout_svu();
 	}
 };
+
+// "cty.dat missing": only in the DeepAI bar, when the DXCC table is not loaded and the auto-fill or the AI text correction
+// (which use it for the country, the prefix check and the call sign choice) is on, and there is room for the text
+void cty_warn_update()
+{
+	Status_group_A *g = static_cast<Status_group_A *>(status_group_A);
+	if (!g || !CtyWarn) return;
+	fl_font(CtyWarn->labelfont(), CtyWarn->labelsize());
+	bool show = g->deep && !dxcc_is_open() && (progdefaults.CWautofill || progdefaults.CWspacefix) &&
+		CtyWarn->w() >= (int)fl_width(CtyWarn->label()) + 4;
+	if (show == (CtyWarn->visible() != 0)) return;
+	if (show) CtyWarn->show(); else CtyWarn->hide();
+	g->redraw();
+}
 
 // DeepAI mode: the three counters are in front of the signal bar; in classic mode only Status2
 void status_group_A_left(int w)
@@ -195,6 +217,14 @@ void create_status_group ( int X, int Y, int W, int Hstatus)
 			svu->end();
 			svu->show();
 			svu->resizable(VuMeter);
+
+			CtyWarn = new Fl_Box(rightof(svu), svu->y(), 90, svu->h(), _("cty.dat missing"));
+			CtyWarn->box(FL_NO_BOX);
+			CtyWarn->labelsize(FL_NORMAL_SIZE - 5);
+			CtyWarn->labelcolor(FL_RED);
+			CtyWarn->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
+			CtyWarn->tooltip(_("The DXCC table cty.dat was not found (folder: Configure / Misc / ... cty.dat path; default = the settings folder).\nAuto-fill and AI text corr. still work, but without the country, the prefix check\nof PREFIX/CALL (EA8/DL8E) and the DXCC bonus in the call sign choice."));
+			CtyWarn->hide();
 
 			if (progStatus.vumeter_shown) {
 				VuMeter->show();

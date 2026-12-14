@@ -11,9 +11,11 @@ namespace callid {
 
 bool split_base(const std::string &s, std::string &pre, std::string &digit, std::string &suf)
 {
-	static const std::regex re("^([A-Z]{1,2}|[0-9][A-Z]|[A-Z][0-9])([0-9])([A-Z]{1,4})$");
+	// 3DA0 (Eswatini) is the one prefix with three characters before its digit
+	static const std::regex re("^([A-Z]{1,2}|[0-9][A-Z]|[A-Z][0-9]|3DA)([0-9])([A-Z]{1,4})$");
 	std::smatch m;
 	if (!std::regex_match(s, m, re)) return false;
+	if (m[1] == "3DA" && m[2] != "0") return false;
 	pre = m[1]; digit = m[2]; suf = m[3];
 	return true;
 }
@@ -24,8 +26,9 @@ bool split_prefix(const std::string &s, std::string &core, std::string &digit, s
 	static const std::regex re1("^([A-Z]{1,2})([0-9])?([A-Z])?$");
 	static const std::regex re2("^([0-9][A-Z])([0-9])?([A-Z])?$");
 	static const std::regex re3("^([A-Z][0-9])([0-9])([A-Z])?$");
+	static const std::regex re4("^(3DA)(0)$");
 	std::smatch m;
-	if (s.size() > 5 || !(std::regex_match(s, m, re1) || std::regex_match(s, m, re2) || std::regex_match(s, m, re3))) return false;
+	if (s.size() > 5 || !(std::regex_match(s, m, re1) || std::regex_match(s, m, re2) || std::regex_match(s, m, re3) || std::regex_match(s, m, re4))) return false;
 	core = m[1]; digit = m[2]; tail = m[3];
 	if (digit.empty() && !tail.empty()) return false;	// a letter after the core without a digit is not a prefix (XYZ)
 	return true;
@@ -49,7 +52,7 @@ bool split_call(const std::string &w, parts &p, bool (*known)(const std::string 
 		if (q == std::string::npos) break;
 		st = q + 1;
 	}
-	if (v.size() > 3) return false;
+	if (v.size() > 4) return false;
 	for (size_t i = 0; i < v.size(); i++) if (v[i].empty()) return false;
 	std::string a, b, c;
 	if (v.size() == 1) {
@@ -57,25 +60,29 @@ bool split_call(const std::string &w, parts &p, bool (*known)(const std::string 
 		p.base = v[0];
 		return true;
 	}
-	// PREFIX/BASE(/SUFFIX): the part left of the slash is a prefix, the part after it a call sign. A left part that is
-	// itself a call sign (EA8A/DL8E) is read as BASE/SUFFIX - the same as before; the DXCC lookup of the whole string
+	// PREFIX/BASE(/SUFFIX(/SUFFIX)): the part left of the slash is a prefix, the part after it a call sign. A left part that
+	// is itself a call sign (EA8A/DL8E) is read as BASE/SUFFIX - the same as before; the DXCC lookup of the whole string
 	// still finds the prefix country in that case.
+	size_t first_suffix;				// index of the first suffix in v
 	if (split_base(v[1], a, b, c) && !split_base(v[0], a, b, c)) {
 		std::string core, digit, tail;
 		if (!split_prefix(v[0], core, digit, tail)) return false;
-		if (v.size() == 3 && !suffix_ok(v[2])) return false;
 		if (known && !known(v[0])) return false;
 		p.prefix = v[0]; p.core = core; p.digit = digit; p.tail = tail;
 		p.base = v[1];
-		if (v.size() == 3) p.suffix = v[2];
-		return true;
+		first_suffix = 2;
+	} else if (split_base(v[0], a, b, c)) {		// BASE/SUFFIX(/SUFFIX): DL8E/P, DL8E/QRP/P
+		p.base = v[0];
+		first_suffix = 1;
+	} else
+		return false;
+	if (v.size() - first_suffix > 2) return false;	// at most two suffixes
+	for (size_t i = first_suffix; i < v.size(); i++) {
+		if (!suffix_ok(v[i])) return false;
+		p.suffix += (i > first_suffix ? "/" : "") + v[i];
 	}
-	// BASE/SUFFIX
-	if (v.size() == 2 && split_base(v[0], a, b, c) && suffix_ok(v[1])) {
-		p.base = v[0]; p.suffix = v[1];
-		return true;
-	}
-	return false;
+	if (p.prefix.empty() && p.suffix.empty()) return false;
+	return true;
 }
 
 bool is_call(const std::string &w)

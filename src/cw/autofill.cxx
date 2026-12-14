@@ -35,6 +35,7 @@ static bool rebase = false;		// ... and take the new frequency as reference afte
 static std::string buf;			// received text (upper case)
 static std::string w_call, w_name, w_qth, w_rst, w_loc;	// what has been written to the fields
 static bool snr_reset_flag = false;
+static int locked = 0;			// fields edited by the operator (mask like upd::mask): left alone
 
 static long long now_ms()
 {
@@ -227,11 +228,11 @@ static void parse()
 			}
 		if (!best.empty() && bc >= 2) call = best;
 	}
-	upd u; u.mask = 0;
-	if (!call.empty() && call != w_call) { u.mask |= 1; u.call = w_call = call; }
-	if (!name.empty() && name != w_name) { u.mask |= 2; u.name = w_name = name; }
-	if (!qth.empty() && qth != w_qth) { u.mask |= 4; u.qth = w_qth = qth; }
-	if (!loc.empty() && loc != w_loc) { u.mask |= 16; u.loc = w_loc = loc; }
+	upd u; u.mask = 0;		// fields edited by the operator (locked) are left alone
+	if (!call.empty() && call != w_call && !(locked & 1)) { u.mask |= 1; u.call = w_call = call; }
+	if (!name.empty() && name != w_name && !(locked & 2)) { u.mask |= 2; u.name = w_name = name; }
+	if (!qth.empty() && qth != w_qth && !(locked & 4)) { u.mask |= 4; u.qth = w_qth = qth; }
+	if (!loc.empty() && loc != w_loc && !(locked & 16)) { u.mask |= 16; u.loc = w_loc = loc; }
 	if (u.mask) post(u);
 }
 
@@ -242,13 +243,14 @@ bool enabled() { return en; }
 static void clear_written_locked()
 {
 	upd u; u.mask = 0;
-	if (!w_call.empty()) u.mask |= 1;
-	if (!w_name.empty()) u.mask |= 2;
-	if (!w_qth.empty()) u.mask |= 4;
-	if (!w_rst.empty()) u.mask |= 8;
-	if (!w_loc.empty()) u.mask |= 16;
+	if (!w_call.empty() && !(locked & 1)) u.mask |= 1;
+	if (!w_name.empty() && !(locked & 2)) u.mask |= 2;
+	if (!w_qth.empty() && !(locked & 4)) u.mask |= 4;
+	if (!w_rst.empty() && !(locked & 8)) u.mask |= 8;
+	if (!w_loc.empty() && !(locked & 16)) u.mask |= 16;
 	w_call.clear(); w_name.clear(); w_qth.clear(); w_rst.clear(); w_loc.clear();
-	u.mask |= 2;	// the operator field always goes back to "OM"
+	if (!(locked & 2)) u.mask |= 2;	// the operator field goes back to "OM" (unless the operator typed a name)
+	locked = 0;			// another station: what the operator typed belongs to the previous one, the auto-fill may write again
 	post(u);
 }
 
@@ -284,6 +286,7 @@ void snr_update(double snr)
 	if (!en) return;
 	std::lock_guard<std::mutex> g(mx);
 	if (!en || !have_ref) return;
+	if (locked & 8) return;			// the operator typed the outgoing RST
 	std::string r = rst_for(snr);
 	if (r == w_rst) return;
 	w_rst = r;
@@ -343,9 +346,16 @@ void reset_state()
 {
 	std::lock_guard<std::mutex> g(mx);
 	w_call.clear(); w_name.clear(); w_qth.clear(); w_rst.clear(); w_loc.clear();
+	locked = 0;
 	have_ref = false;
 	buf.clear();
 	snr_reset_flag = true;
+}
+
+void user_edit(int mask, bool edited)
+{
+	std::lock_guard<std::mutex> g(mx);
+	if (edited) locked |= mask; else locked &= ~mask;
 }
 
 bool take_snr_reset()
