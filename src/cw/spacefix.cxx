@@ -22,7 +22,8 @@ const char *const STRONG[] = {
 	"RST", "UR", "OP", "NAME", "AGN", "HW", "HPE", "CUAGN", "CUL", "GL", "GM", "GA", "GE", "GN", "KN", "BK", "SK", "ES",
 	"FB", "VY", "73", "88", "CPY", "HR", "RIG", "ANT", "PWR", "WX", "TEMP", "5NN", "OM", "YL", "XYL", "DX", "QRL", "QRS",
 	"QRQ", "QRT", "QRX", "QRV", "QRU", "QSX", "QSO", "RPT", "FM", "FER", "WID", "WKD", "WKG", "SRI", "HI", "HVY",
-	"DSW", "599", "589", "579", "569", 0
+	"DSW", "599", "589", "579", "569",
+	"QRG", "QRK", "QRO", "QSA", "QSK", "QSP", "QST", "QTC", "QTR", 0
 };
 // other abbreviations from the CW list: known words, but not split off other words
 const char *const WORDS[] = {
@@ -31,7 +32,25 @@ const char *const WORDS[] = {
 	"HEE", "HV", "II", "IMP", "LID", "MH", "MILS", "MNI", "MSG", "NIL", "NR", "NW", "NX", "OB", "OC", "OK", "OT", "OTC",
 	"PX", "RCVR", "RFI", "RPRT", "RTTY", "RX", "SAE", "SASE", "SED", "SEZ", "SFR", "SIG", "SIGS", "SKED", "SN", "SNR",
 	"SSB", "STN", "TFC", "TMW", "TRE", "TVI", "TX", "TXRX", "TXT", "UFB", "URS", "VX", "WA", "WB", "WDS", "WL", "WUD",
-	"XCVR", "XMTR", "YR", "ZX", "33", "44", "55", "72", "77", "99", "AR", "AS", "SIGN", 0
+	"XCVR", "XMTR", "YR", "ZX", "33", "44", "55", "72", "77", "99", "AR", "AS", "SIGN",
+	// -- more abbreviations
+	"BCL", "CS", "CLG", "SVC", "SINE", "GD", "CU",
+	"MTR", "MTRS", "FT", "DB", "KHZ", "MHZ", "KW", "WATTS", "VOLTS", "AMPS", "DEG",
+	"SER", "EXCH", "ZN", "ZONE", "WPM", "HIHI",
+	// -- transceivers and makers (multi-word names are listed word by word: HY GAIN, FORCE 12, OM POWER, RM ITALY, HI MOUND)
+	"YAESU", "ICOM", "KENWOOD", "ELECRAFT", "FLEX", "HERMES", "ANAN", "FLEXRADIO", "APACHE", "XIEGU", "BITX", "USDX", "QCX", "QMX",
+	"M0NKA", "ELAD", "TENTEC",
+	"DIAMOND", "COMET", "HUSTLER", "HY", "GAIN", "CUSHCRAFT", "MOSLEY", "STEPPIR", "OPTIBEAM", "ULTRABEAM", "FORCE", "BUTTERNUT",
+	"BUDDIPOLE", "CHAMELEON", "SOTABEAM", "WIMO", "SIRIO", "PROXEL", "INNOANTENNA", "SPIDERBEAM", "ACOM", "AMERITRON", "SPE",
+	"POWER", "ALPHA", "RM", "ITALY", "HLA", "HEATHKIT", "JUMBO", "MERCURY", "MFJ", "LDG", "PALSTAR", "PALOMAR", "SGC", "DAIWA",
+	"NISSEI", "BIRD", "ALINCO", "BENCHER", "BEGALI", "VIBROPLEX", "KENT", "SCHURR", "N3ZN", "PALM", "GHD", "MOUND", "PUTIKEEG",
+	"HEIL", "INRAD", "MICROHAM", "TIGERTRONICS", "DIGIRIG", "TIMEWAVE", "AOR", "BELDEN", "ANDREW", "POLYPHASER",
+	// -- weather (C and F alone are not listed: a known single letter would stop "C Q" from being joined)
+	"WX", "TEMP", "TEMPERATURE", "DEGS", "CEL", "FAHR", "WARM", "HOT", "COLD", "COOL", "CHILLY", "FREEZING", "FRZ",
+	"SUN", "SUNNY", "CLR", "CLEAR", "CLDY", "CLOUDY", "PTLY", "OVERCAST", "OVC", "FINE", "FAIR", "NICE", "MILD",
+	"RAIN", "RN", "RAINING", "SHWRS", "SHOWERS", "DRIZZLE", "SNOW", "SNW", "SNOWING", "SLEET", "HAIL", "FOG", "FOGGY",
+	"MIST", "HAZE", "HAZY", "HUMID", "DRY", "WET", "WIND", "WND", "WINDY", "BREEZE", "BREEZY", "CALM", "GUSTY", "GALE",
+	"STORM", "THUNDER", "LIGHTNING", 0
 };
 
 std::set<std::string> &strong_set() { static std::set<std::string> s; if (s.empty()) for (const char *const *p = STRONG; *p; p++) s.insert(*p); return s; }
