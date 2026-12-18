@@ -50,7 +50,52 @@ const char *const WORDS[] = {
 	"SUN", "SUNNY", "CLR", "CLEAR", "CLDY", "CLOUDY", "PTLY", "OVERCAST", "OVC", "FINE", "FAIR", "NICE", "MILD",
 	"RAIN", "RN", "RAINING", "SHWRS", "SHOWERS", "DRIZZLE", "SNOW", "SNW", "SNOWING", "SLEET", "HAIL", "FOG", "FOGGY",
 	"MIST", "HAZE", "HAZY", "HUMID", "DRY", "WET", "WIND", "WND", "WINDY", "BREEZE", "BREEZY", "CALM", "GUSTY", "GALE",
-	"STORM", "THUNDER", "LIGHTNING", 0
+	"STORM", "THUNDER", "LIGHTNING",
+	// -- more words by topic (single letters like C and R are not listed: a known single letter would stop joins such as "C Q")
+	// -- operator data, antennas
+	"AGE", "OPERATOR", "HANDLE", "LICENSE", "LICENCE", "CLASS", "MEMBER", "CLUB", "ASSOCIATION", "FAMILY", "SON",
+	"DAUGHTER", "WIFE", "JOB", "WORK", "PROFESSION", "RETIRED", "STUDENT", "FIRST", "SECOND", "THIRD", "ANTENNA", "YAGI",
+	"BEAM", "ELEMENT", "VERTICAL", "ENDFED", "DIPOLE", "SLOPER", "SLOPED", "TRAP", "INVERTED", "LOOP", "DELTA",
+	"MAGNETIC", "MAGLOOP", "HELICAL", "SHORTEN", "SHORTENED", "MULTIBAND", "FAN", "LADDER", "TWINWIRE", "TWINLEAD",
+	"TWIN", "CABLE", "FEED", "FEEDER", "COAX", "MONOBANDER", "QUAD",
+	// -- propagation and radio conditions
+	"PROPAGATION", "PROP", "OPEN", "OPENING", "CLOSED", "BAND", "BANDS", "SKIP", "SKIPZONE", "FADING", "NOISE", "STATIC",
+	"INTERFERENCE", "SIGNAL", "STRENGTH", "MULTIPATH", "EME", "IONOSPHERE", "MUF", "LUF", "DAY", "NIGHT", "SUNRISE",
+	"SUNSET", "SOLAR", "SUNSPOT", "FLARE", "AURORA", "TEP",
+	// -- emission types and operating technique
+	"AM", "FT8", "FT4", "PSK", "DIGITAL", "ANALOG", "BREAK", "FULL", "SEMI", "SPLIT", "SIMPLEX", "DUPLEX", "BEACON",
+	"CONTEST", "PILEUP", "DXCC", "SCHEDULE", "LOTW", "EQSL",
+	// -- correspondence
+	"THANKS", "PLEASE", "AGAIN", "REPEAT", "CONFIRM", "CORRECT", "ROGER", "UNDERSTAND", "MESSAGE", "INFO", "REQUEST",
+	"REQ", "QUESTION", "ANSWER", "COPY", "READ", "SORRY", "WAIT", "READY", "GO", "AHEAD",
+	// -- activity
+	"DXING", "DXER", "CONTESTING", "CONTESTER", "AWARD", "DIPLOMA", "ACTIVATOR", "ACTIVATION", "HUNTING", "HUNTER",
+	"POTA", "SOTA", "IOTA", "WWFF", "FIELD", "EXPEDITION", "DXPEDITION", "ROVER", "PORTABLE", "MOBILE", "MARITIME",
+	"QRPP", "LOG", "LOGBOOK", "CHECKLOG", "MULTIPLIER", "POINTS", "RANKING", "SCORE",
+	// -- geography
+	"COUNTRY", "STATE", "REGION", "CITY", "TOWN", "VILLAGE", "ISLAND", "MOUNTAIN", "EUROPE", "ASIA", "AFRICA", "NORTH",
+	"SOUTH", "EAST", "WEST", "GRID", "LOCATOR", "SQUARE", "CONTINENT", "BORDER", "COAST", "LATITUDE", "LONGITUDE", "WAZ",
+	"ITU",
+	// -- time and dates
+	"TODAY", "TOMORROW", "YESTERDAY", "MORNING", "AFTERNOON", "EVENING", "MIDNIGHT", "UTC", "GMT", "LOCAL", "DATE",
+	"TIME", "HOUR", "MINUTE", "WEEK", "MONTH", "YEAR", "WEEKEND", "NOW", "LATER", "EARLY", "LATE",
+	// -- greetings
+	"HELLO", "GREETINGS", "BEST", "REGARDS", "FRIEND", "FRIENDSHIP", "PLEASURE", "HAPPY", "GLAD", "HEALTH", "HEALTHY",
+	"SUCCESS", "GOOD", "LUCK", "MERRY", "CHRISTMAS", "NEW", "CONGRATULATIONS", "CONGRATS",
+	// -- languages
+	"ENGLISH", "FRENCH", "GERMAN", "POLISH", "ITALIAN", "LANGUAGE", "SLOW", "FAST", "DIFFICULT", "EASY", "SPELL",
+	"SPELLING", "PHONETIC", "ALPHABET", "LETTER", "WORD", "PREFIX", "SUFFIX",
+	// -- daily life and interests
+	"RADIO", "HAM", "ELECTRONICS", "ELECTRONIC", "COMPUTER", "COMPUTING", "SOFTWARE", "HARDWARE", "INTERNET", "WEB",
+	"SCIENCE", "TECHNOLOGY", "MUSIC", "SPORT", "TRAVEL", "HOLIDAY", "PHOTOGRAPHY", "HISTORY", "POLITICS", "WEATHER",
+	"NATURE", "FISHING", "SAILING",
+	// -- power and station infrastructure
+	"SUPPLY", "VOLTAGE", "CURRENT", "BATTERY", "ACCUMULATOR", "PANEL", "GENERATOR", "MAINS", "AC", "DC", "GROUND",
+	"EARTH", "CONNECTOR", "PLUG", "TOWER", "MAST", "ROTATOR",
+	// -- faults and problems
+	"PROBLEM", "TROUBLE", "FAULT", "FAILURE", "BROKEN", "DAMAGE", "REPAIR", "FIX", "CHECK", "WEAK", "STRONG",
+	"DISTORTION", "INTERMITTENT", "WORKING",
+	0
 };
 
 std::set<std::string> &strong_set() { static std::set<std::string> s; if (s.empty()) for (const char *const *p = STRONG; *p; p++) s.insert(*p); return s; }
