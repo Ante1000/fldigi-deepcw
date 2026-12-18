@@ -14,6 +14,7 @@
 
 #include "autofill.h"
 #include "callid.h"
+#include "names.h"
 #include "dxcc.h"
 #include "configuration.h"
 #include "waterfall.h"
@@ -227,6 +228,18 @@ static void parse()
 				best = cand[q].first; bc = cand[q].second;
 			}
 		if (!best.empty() && bc >= 2) call = best;
+	}
+	// Name guess (risky, only a fallback): the call sign was received at least twice but no "NAME/OP/OPERATOR x" was
+	// found - the most frequent first name from names.cxx in the received text is taken (a unique maximum only).
+	if (name.empty() && !call.empty() && !(locked & 2)) {
+		int seen = 0;
+		for (size_t i = 0; i < wc.size(); i++) if (wc[i] == call) seen++;
+		if (seen >= 2) {
+			std::string my;
+			for (size_t i = 0; i < progdefaults.myName.size(); i++)
+				my += (char)toupper((unsigned char)progdefaults.myName[i]);
+			name = names::guess(wc, my);
+		}
 	}
 	upd u; u.mask = 0;		// fields edited by the operator (locked) are left alone
 	if (!call.empty() && call != w_call && !(locked & 1)) { u.mask |= 1; u.call = w_call = call; }

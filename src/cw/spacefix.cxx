@@ -2,6 +2,7 @@
 #include <config.h>
 #include "spacefix.h"
 #include "callid.h"
+#include "names.h"
 #include <algorithm>
 #include <cctype>
 #include <chrono>
@@ -123,7 +124,7 @@ bool is_report(const std::string &s)
 	return s[0] >= '1' && s[0] <= '5' && ((s[1] >= '1' && s[1] <= '9') || s[1] == 'N') && ((s[2] >= '1' && s[2] <= '9') || s[2] == 'N');
 }
 bool is_strong(const std::string &s) { return strong_set().count(s) != 0; }
-bool is_dictword(const std::string &s) { return is_strong(s) || word_set().count(s) != 0 || s == "K" || s == "R" || s == "N"; }
+bool is_dictword(const std::string &s) { return is_strong(s) || word_set().count(s) != 0 || s == "K" || s == "R" || s == "N" || names::is_name(s); }
 // token that needs no correction
 bool is_known(const std::string &s) { return is_dictword(s) || is_report(s) || is_callsign(s); }
 // token accepted as a part of a split
