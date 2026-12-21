@@ -8,6 +8,7 @@
 #include <cctype>
 #include <chrono>
 #include <deque>
+#include <map>
 #include <set>
 #include <string>
 #include <vector>
@@ -504,6 +505,56 @@ std::string typo_fix(const std::string &w)
 	return typo_fix(w, std::vector<std::string>());
 }
 
+// ---- call sign broken into many short pieces: "O E 3 W MA" -> "OE3WMA" -----------------------------------------
+// A run of 2..7 short fragments (no English word, unit or CW abbreviation among them) whose concatenation is a call sign that can
+// be heard on the bands is joined if there is evidence: the same call sign is built from the pieces at least twice in the text, or the
+// run stands where a call sign is announced (after CQ / DE / QRZ / TEST) or ends a transmission part (before K / KN / AR / BK / PSE).
+bool run_fragment_ok(const std::string &f)
+{
+	if (f.empty() || f.size() > 3) return false;
+	for (size_t i = 0; i < f.size(); i++) if (!is_alnum(f[i])) return false;
+	if (is_stop(f) || is_unit(f) || is_strong(f) || is_report(f)) return false;
+	if (f == "K" || f == "R" || f == "N") return false;	// the end of a call, roger, ...
+	if (f.size() >= 2 && (is_dictword(f) || names::is_name(f))) return false;
+	return true;
+}
+// all valid runs starting at i: (number of pieces, joined call)
+void run_all(const std::vector<std::string> &tok, size_t i, std::vector<std::pair<size_t, std::string> > &res)
+{
+	std::string j;
+	for (size_t k = 0; k < 7 && i + k < tok.size(); k++) {
+		if (!run_fragment_ok(tok[i + k])) break;
+		j += tok[i + k];
+		if (k >= 1 && j.size() >= 4 && j.size() <= 10 && callid::is_call_rx(j) && call_suffix_ok(j) && !is_dictword(j))
+			res.push_back(std::make_pair(k + 1, j));
+	}
+}
+// the candidate seen most often in the whole text (a repeated call sign), then the longest
+size_t run_pick(const std::vector<std::string> &tok, size_t i, const std::map<std::string, int> &cnt, std::string &call)
+{
+	std::vector<std::pair<size_t, std::string> > r;
+	run_all(tok, i, r);
+	size_t best = 0; int bc = -1;
+	for (size_t q = 0; q < r.size(); q++) {
+		std::map<std::string, int>::const_iterator it = cnt.find(r[q].second);
+		int c = it == cnt.end() ? 0 : it->second;
+		if (c > bc || (c == bc && r[q].first > best)) { bc = c; best = r[q].first; call = r[q].second; }
+	}
+	return best;
+}
+bool call_slot_before(const std::vector<std::string> &tok, size_t i)
+{
+	if (i == 0) return false;
+	const std::string &p = tok[i - 1];
+	return p == "CQ" || p == "DE" || p == "QRZ" || p == "TEST" || p == "DX" || p == "QRZ?";
+}
+bool call_end_after(const std::vector<std::string> &tok, size_t e)
+{
+	if (e >= tok.size()) return false;
+	const std::string &p = tok[e];
+	return p == "K" || p == "KN" || p == "AR" || p == "BK" || p == "PSE" || p == "CQ" || p == "DE";
+}
+
 std::string retro(const std::string &in, const std::string &call)
 {
 	std::vector<std::string> tok;
@@ -516,9 +567,23 @@ std::string retro(const std::string &in, const std::string &call)
 	}
 	size_t n = tok.size(), changed = 0;
 	if (n == 0) return in;
+	// how often the same call sign can be built from short pieces (evidence for the join)
+	std::map<std::string, int> runcnt;
+	for (size_t i = 0; i < n; i++) {
+		std::vector<std::pair<size_t, std::string> > r;
+		run_all(tok, i, r);
+		for (size_t q = 0; q < r.size(); q++) runcnt[r[q].second]++;
+	}
 	std::vector<std::string> out;
 	for (size_t i = 0; i < n; i++) {
 		std::string a = tok[i];
+		{
+			std::string rc;
+			size_t k = run_pick(tok, i, runcnt, rc);
+			if (k >= 2 && (runcnt[rc] >= 2 || call_slot_before(tok, i) || call_end_after(tok, i + k))) {
+				out.push_back(rc); i += k - 1; changed++; continue;
+			}
+		}
 		{
 			std::string pj;
 			size_t used = join_prefix_call(tok, i, pj);

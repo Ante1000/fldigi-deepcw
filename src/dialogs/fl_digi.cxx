@@ -379,7 +379,7 @@ static Fl_Counter2	*cntDeepBW = (Fl_Counter2 *)0;
 static Fl_Counter2	*cntDeepDelay = (Fl_Counter2 *)0;
 static bool		deepcw_bar_on = false;
 Fl_Check_Button		*btnMVAutoSql = (Fl_Check_Button *)0;
-#define DEEPCW_BUILD_SUFFIX ".02"
+#define DEEPCW_BUILD_SUFFIX ".03"
 static void deepcw_layout();
 static void deepcw_call4_sync();
 static void cb_cntDeepBW(Fl_Widget *w, void *);

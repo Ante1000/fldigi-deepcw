@@ -15,6 +15,7 @@
 
 #include "autofill.h"
 #include "callid.h"
+#include "spacefix.h"
 #include "names.h"
 #include "dxcc.h"
 #include "configuration.h"
@@ -158,6 +159,11 @@ static bool plausible_call(const std::string &c)
 static void parse()
 {
 	std::vector<std::string> w = split(buf);
+	// "AI text corr.": the words are looked at as the correction would show them (a call sign broken into pieces: O E 3 W MA)
+	if (progdefaults.CWspacefix) {
+		std::vector<std::string> fw = split(spacefix::retro(buf, std::string()));
+		if (!fw.empty()) w = fw;
+	}
 	const bool tail_open = !buf.empty() && buf[buf.size() - 1] != ' ';	// the last word is still being received
 	std::string call, name, qth, loc;
 	std::string mycall;
