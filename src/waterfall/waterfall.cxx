@@ -1309,6 +1309,7 @@ void WFdisp::drawcolorWF() {
 		RGBI  clr;
 		clr.I = 255;
 		Fl::get_color( RGBCOLOR( cursorCenter ), clr.R, clr.G, clr.B );
+		RGBI cclr; cclr.I = 255; cclr.R = 0; cclr.G = 230; cclr.B = 0;
 		if (pos1 >= fft_img && pos2 < fft_img + disp_width) {
 			for (int y = 0; y < image_height; y ++) {
 				if (progdefaults.UseCursorLines) {
@@ -1317,7 +1318,7 @@ void WFdisp::drawcolorWF() {
 						*(pos1 + 1) = *(pos2 - 1) = *pos1;
 				}
 				if (progdefaults.UseCursorCenterLine) {
-					*pos0 = clr;
+					*pos0 = cclr;	// centre line of the mouse-selection box: green
 					if (progdefaults.UseWideCenter)
 						*(pos0 - 1) = *(pos0 + 1) = *pos0;
 				}
