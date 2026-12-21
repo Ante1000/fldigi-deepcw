@@ -380,6 +380,7 @@ static Fl_Counter2	*cntDeepDelay = (Fl_Counter2 *)0;
 static bool		deepcw_bar_on = false;
 Fl_Check_Button		*btnMVAutoSql = (Fl_Check_Button *)0;
 static void deepcw_layout();
+static void deepcw_call4_sync();
 static void cb_cntDeepBW(Fl_Widget *w, void *);
 static void cb_cntDeepDelay(Fl_Widget *w, void *);
 Fl_Box				*corner_box = (Fl_Box *)0;
@@ -6213,6 +6214,7 @@ void UI_select(std::string parent)
 	}
 
 UI_return:
+	deepcw_call4_sync();
 	UI_check_swap();
 
 	if (UI_first) {
@@ -9518,8 +9520,21 @@ static void deepcw_layout()
 {
 	if (!cntDeepDelay || !cntDeepBW || !Status2) return;
 	const int DW = bwCounter;
-	cntDeepBW->resize(Status2->x(), Status2->y(), DW, Status2->h());
-	cntDeepDelay->resize(Status2->x() + DW, Status2->y(), DW, Status2->h());
+	// with the logging frame hidden fldigi puts the call input (inpCall4) on top of Status2: move the counters behind it
+	const int X0 = Status2->x() + ((inpCall4 && inpCall4->visible()) ? inpCall4->w() : 0);
+	cntDeepBW->resize(X0, Status2->y(), DW, Status2->h());
+	cntDeepDelay->resize(X0 + DW, Status2->y(), DW, Status2->h());
+}
+
+// called whenever the call input appears / disappears (UI_select) while the DeepAI bar is shown
+static void deepcw_call4_sync()
+{
+	if (!deepcw_bar_on || !Status2) return;
+	const int extra = (inpCall4 && inpCall4->visible()) ? inpCall4->w() : 0;
+	deepcw_layout();
+	status_group_A_left(2 * bwCounter + extra);
+	Status2->hide();
+	status_group_A->redraw();
 }
 
 static void deepcw_ui_set_mode(trx_mode id)
@@ -9561,7 +9576,7 @@ static void deepcw_ui_set_mode(trx_mode id)
 		Fl_Widget *wg = WARNstatus->parent()->parent();
 		wg->position(wg->x() + d, wg->y());
 	}
-	status_group_A_left(on ? 2 * bwCounter : 112);
+	status_group_A_left(on ? 2 * bwCounter + ((inpCall4 && inpCall4->visible()) ? inpCall4->w() : 0) : 112);
 	if (id == MODE_CW && cws_group && status_group_A) {
 		if (progdefaults.show_CW_controls && !on) { status_group_A->hide(); cws_group->show(); }
 		else { cws_group->hide(); status_group_A->show(); }
