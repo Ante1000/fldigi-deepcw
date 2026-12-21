@@ -21,6 +21,8 @@ std::string rst_for(double snr500_db);
 bool enabled();
 void enable(bool on);			// checkbox; switching off clears the filled fields (UI thread)
 void rx_char(int c);			// every received character (modem thread)
+// the same with the DeepAI confidence of the character (posterior of the letter and of its two best alternatives)
+void rx_char_conf(int c, float conf, char a1, float p1, char a2, float p2);
 void snr_update(double snr500_db);	// about once per second while an S/N value is available
 void tick();				// once per second: cursor / VFO monitoring
 void qsy_event();			// the QSY button was used: the received station did not change

@@ -5,9 +5,13 @@
 #define DEEPCW_H
 
 #include <string>
+#include <vector>
 
 
 namespace deepcw {
+
+// per decoded character: posterior of the chosen letter and of its two best alternatives (0 for spaces)
+struct charinfo { float conf; char alt1, alt2; float p1, p2; charinfo() : conf(1.f), alt1(0), alt2(0), p1(0.f), p2(0.f) {} };
 
 class engine {
 public:
@@ -27,6 +31,8 @@ public:
 
 	// Fetch decoded text produced so far (non-blocking). Returns false if none.
 	bool get_text(std::string &out);
+	// same, plus one charinfo per character of 'out' (spaces included)
+	bool get_text(std::string &out, std::vector<charinfo> &info);
 
 	// Accuracy/delay trade-off: seconds of look-ahead before text is committed (1..5, default 2).
 	void set_delay(int seconds);

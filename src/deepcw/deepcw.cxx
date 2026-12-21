@@ -250,7 +250,7 @@ static bool audio_to_spectrogram(const float *audio, int len, const metadata &m,
 // ---------------------------------------------------------------- stitcher
 struct span { int ch; int start, end; };
 
-struct lane_text { std::string text; bool prepend_space; };
+struct lane_text { std::string text; bool prepend_space; std::vector<charinfo> info; };
 
 static float smoothstep(double v)
 {
@@ -356,7 +356,8 @@ public:
 		bool starts_word = !has_committed || prev_symbol == 2;
 		std::vector<span> spans;
 		std::vector<int> argmax;
-		decode_ctc_greedy(read_scores(start_frame, covered_end), spans, argmax);
+		std::vector<float> sc = read_scores(start_frame, covered_end);
+		decode_ctc_greedy(sc, spans, argmax);
 		for (size_t i = 0; i < spans.size(); i++) { spans[i].start += start_frame; spans[i].end += start_frame; }
 
 		double commit_limit = final ? 1e30 : (double)frozen_end;
@@ -369,7 +370,7 @@ public:
 		bool got = false;
 		if (committed_count > 0) {
 			std::vector<span> head(spans.begin(), spans.begin() + committed_count);
-			committed = to_lane_text(head, starts_word);
+			committed = to_lane_text(head, starts_word, sc, start_frame);
 			has_committed = true;
 			committed_end = spans[committed_count - 1].end + 1;
 			prev_symbol = 1;
@@ -400,7 +401,31 @@ public:
 private:
 	bool is_space(int ch) const { return ch >= 0 && ch < (int)m.chars.size() && m.chars[ch] == " "; }
 
-	lane_text to_lane_text(const std::vector<span> &spans, bool prepend)
+	// confidence of a committed character and its two best alternatives: the highest posterior of each class
+	// over the frames of the span (scores are log probabilities, row 0 = frame 'base')
+	charinfo make_info(const span &sp, const std::vector<float> &sc, int base) const
+	{
+		const int C = class_count;
+		charinfo ci; ci.conf = 0; ci.alt1 = ci.alt2 = 0; ci.p1 = ci.p2 = 0;
+		int n = (int)(sc.size() / C);
+		int f0 = std::max(0, sp.start - base), f1 = std::min(n - 1, sp.end - base);
+		if (f1 < f0) return ci;
+		std::vector<float> best(C, 0.f);
+		for (int f = f0; f <= f1; f++)
+			for (int c = 0; c < C; c++) {
+				float p = (float)exp((double)sc[(size_t)f * C + c]);
+				if (p > best[c]) best[c] = p;
+			}
+		ci.conf = best[sp.ch];
+		for (int c = 0; c < C && c < (int)m.chars.size(); c++) {
+			if (c == blank || c == sp.ch || is_space(c)) continue;
+			if (best[c] > ci.p1) { ci.alt2 = ci.alt1; ci.p2 = ci.p1; ci.alt1 = m.chars[c][0]; ci.p1 = best[c]; }
+			else if (best[c] > ci.p2) { ci.alt2 = m.chars[c][0]; ci.p2 = best[c]; }
+		}
+		return ci;
+	}
+
+	lane_text to_lane_text(const std::vector<span> &spans, bool prepend, const std::vector<float> &sc, int base)
 	{
 		lane_text r; r.prepend_space = prepend;
 		bool pending = false, has_out = false;
@@ -409,8 +434,9 @@ private:
 				if (!has_out) r.prepend_space = true; else pending = true;
 				continue;
 			}
-			if (pending) { r.text += ' '; pending = false; }
+			if (pending) { r.text += ' '; r.info.push_back(charinfo()); pending = false; }
 			r.text += m.chars[spans[i].ch];
+			r.info.push_back(make_info(spans[i], sc, base));
 			has_out = true;
 		}
 		return r;
@@ -570,6 +596,7 @@ struct engine::impl {
 	long next_end;
 	bool stop, final_req, idle;
 	std::deque<std::string> out_text;
+	std::deque<std::vector<charinfo> > out_info;
 	bool transcript_nonempty;
 	std::thread worker;
 	unsigned generation;
@@ -588,7 +615,7 @@ struct engine::impl {
 		next_end = (long)(MIN_PENDING_SECONDS * md.sample_rate);
 		hist.clear(); histq.clear(); zi.clear(); zq.clear(); kout = 0; hist_base = 0; out_pos = 0; in_phase = 0;
 		reset_req = true;			// the worker thread resets the stitcher state itself
-		out_text.clear();
+		out_text.clear(); out_info.clear();
 		generation++;
 	}
 
@@ -643,11 +670,14 @@ struct engine::impl {
 		st->add_window(start_frame, logits, T, is_final);
 		lane_text lt;
 		if (st->take(is_final, lt) && !lt.text.empty()) {
-			std::string t = (lt.prepend_space && transcript_nonempty ? " " : "") + lt.text;
+			bool pre = lt.prepend_space && transcript_nonempty;
+			std::string t = (pre ? " " : "") + lt.text;
+			if (pre) lt.info.insert(lt.info.begin(), charinfo());
 			transcript_nonempty = true;
 			st_chars += (long)t.size();
 			std::lock_guard<std::mutex> g(mtx);
 			out_text.push_back(t);
+			out_info.push_back(lt.info);
 		}
 	}
 
@@ -997,10 +1027,21 @@ void engine::process(const double *buf, int len, int in_rate, double tone_hz, do
 
 bool engine::get_text(std::string &out)
 {
+	std::vector<charinfo> dummy;
+	return get_text(out, dummy);
+}
+
+bool engine::get_text(std::string &out, std::vector<charinfo> &info)
+{
 	std::lock_guard<std::mutex> g(p->mtx);
 	if (p->out_text.empty()) return false;
-	out.clear();
-	while (!p->out_text.empty()) { out += p->out_text.front(); p->out_text.pop_front(); }
+	out.clear(); info.clear();
+	while (!p->out_text.empty()) {
+		out += p->out_text.front(); p->out_text.pop_front();
+		std::vector<charinfo> &v = p->out_info.front();
+		info.insert(info.end(), v.begin(), v.end());
+		p->out_info.pop_front();
+	}
 	return true;
 }
 

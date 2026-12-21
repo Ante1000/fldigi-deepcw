@@ -369,6 +369,73 @@ double support(const std::string &c, const std::vector<reading> &rs, bool (*plau
 
 }	// namespace
 
+static int vlev(const std::string &a, const std::string &b)
+{
+	std::vector<int> d(b.size() + 1), p;
+	for (size_t j = 0; j <= b.size(); j++) d[j] = (int)j;
+	for (size_t i = 1; i <= a.size(); i++) {
+		p = d; d[0] = (int)i;
+		for (size_t j = 1; j <= b.size(); j++)
+			d[j] = std::min(std::min(p[j] + 1, d[j - 1] + 1), p[j - 1] + (a[i - 1] != b[j - 1] ? 1 : 0));
+	}
+	return d[b.size()];
+}
+
+std::string vote_call(const std::vector<std::vector<cc> > &toks, bool (*plausible)(const std::string &), int *used)
+{
+	if (used) *used = 0;
+	if (toks.size() < 2) return "";
+	std::vector<std::string> str(toks.size());
+	std::vector<double> mean(toks.size(), 0.0);
+	for (size_t i = 0; i < toks.size(); i++) {
+		for (size_t k = 0; k < toks[i].size(); k++) { str[i] += toks[i][k].ch; mean[i] += toks[i][k].conf; }
+		if (!toks[i].empty()) mean[i] /= toks[i].size();
+	}
+	size_t seed = 0;
+	for (size_t i = 1; i < toks.size(); i++) if (mean[i] > mean[seed]) seed = i;
+	const std::string &a = str[seed];
+	const size_t n = a.size();
+	std::vector<std::map<char, double> > votes(n);
+	int part = 0;
+	for (size_t t = 0; t < toks.size(); t++) {
+		const std::string &b = str[t];
+		if (vlev(a, b) > 2) continue;
+		const size_t m = b.size();
+		std::vector<std::vector<int> > D(n + 1, std::vector<int>(m + 1, 0));
+		for (size_t i = 0; i <= n; i++) D[i][0] = (int)i;
+		for (size_t j = 0; j <= m; j++) D[0][j] = (int)j;
+		for (size_t i = 1; i <= n; i++)
+			for (size_t j = 1; j <= m; j++)
+				D[i][j] = std::min(std::min(D[i - 1][j] + 1, D[i][j - 1] + 1), D[i - 1][j - 1] + (a[i - 1] != b[j - 1] ? 1 : 0));
+		size_t i = n, j = m;
+		std::vector<int> map(n, -1);
+		while (i > 0 && j > 0) {
+			if (D[i][j] == D[i - 1][j - 1] + (a[i - 1] != b[j - 1] ? 1 : 0)) { map[i - 1] = (int)(j - 1); i--; j--; }
+			else if (D[i][j] == D[i - 1][j] + 1) i--;
+			else j--;
+		}
+		for (size_t q = 0; q < n; q++) {
+			if (map[q] < 0) continue;
+			const cc &c = toks[t][map[q]];
+			votes[q][c.ch] += c.conf;
+			if (c.a1) votes[q][c.a1] += c.p1;
+			if (c.a2) votes[q][c.a2] += c.p2;
+		}
+		part++;
+	}
+	if (used) *used = part;
+	if (part < 2) return "";
+	std::string r;
+	for (size_t q = 0; q < n; q++) {
+		char bc = a[q]; double bv = -1;
+		for (std::map<char, double>::const_iterator it = votes[q].begin(); it != votes[q].end(); ++it)
+			if (it->second > bv) { bv = it->second; bc = it->first; }
+		r += bc;
+	}
+	if (plausible && !plausible(r)) return "";
+	return r;
+}
+
 std::string best_call(const std::vector<std::string> &words, const std::string &mycall, bool (*plausible)(const std::string &), double *sup)
 {
 	std::vector<reading> rs;

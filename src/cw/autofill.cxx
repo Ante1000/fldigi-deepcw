@@ -7,6 +7,7 @@
 #include <mutex>
 #include <chrono>
 #include <cmath>
+#include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
@@ -34,6 +35,7 @@ static double ref_f = 0;		// cursor + VFO of that signal
 static long long hold_until = 0;	// QSY button: ignore frequency changes until then ...
 static bool rebase = false;		// ... and take the new frequency as reference afterwards
 static std::string buf;			// received text (upper case)
+static std::vector<callid::cc> binfo;	// per character of 'buf': confidence + alternatives (conf < 0: not known)
 static std::string w_call, w_name, w_qth, w_rst, w_loc;	// what has been written to the fields
 static bool snr_reset_flag = false;
 static int locked = 0;			// fields edited by the operator (mask like upd::mask): left alone
@@ -198,9 +200,39 @@ static void parse()
 	// the typical CW decoding errors (callid.cxx); the best supported reading wins over the first guess.
 	if (progdefaults.CWspacefix) {	// "AI text corr."
 		double sup = 0;
-		std::string best = callid::best_call(w, mycall, plausible_call, &sup);
+		// Character voting: the call-like words with a known confidence are aligned and every character is decided by the
+		// summed posterior of the chosen letters and of the decoder's alternatives; the result is one more reading.
+		std::vector<std::string> wv = w;
+		std::string vote_call;
+		{
+			std::vector<std::vector<callid::cc> > toks;
+			size_t i = 0, nbuf = std::min(buf.size(), binfo.size());
+			while (i < nbuf) {
+				while (i < nbuf && buf[i] == ' ') i++;
+				size_t j = i;
+				while (j < nbuf && buf[j] != ' ') j++;
+				bool complete = j < nbuf || !tail_open;
+				if (j > i && complete && j - i >= 4 && j - i <= 8) {
+					bool dig = false, alp = false, known = true;
+					for (size_t k = i; k < j; k++) {
+						if (isdigit((unsigned char)buf[k])) dig = true; else if (isalpha((unsigned char)buf[k])) alp = true;
+						if (binfo[k].conf < 0) known = false;
+					}
+					if (dig && alp && known && buf.substr(i, j - i) != mycall)
+						toks.push_back(std::vector<callid::cc>(binfo.begin() + i, binfo.begin() + j));
+				}
+				i = j;
+			}
+			std::string voted = callid::vote_call(toks, plausible_call);
+			if (!voted.empty() && voted != mycall && is_call(voted)) { wv.push_back(voted); vote_call = voted; }
+		}
+		std::string best = callid::best_call(wv, mycall, plausible_call, &sup);
+		if (!vote_call.empty()) {	// the consensus of >= 2 readings with confidence is the evidence itself
+			best = vote_call;
+			sup = std::max(2.3, callid::support_of(wv, vote_call, mycall, plausible_call));
+		}
 		if (!best.empty() && sup >= 2.2 && best != call) {
-			double cur = call.empty() ? 0 : callid::support_of(w, call, mycall, plausible_call);
+			double cur = call.empty() ? 0 : callid::support_of(wv, call, mycall, plausible_call);
 			if (sup > cur + 0.5) call = best;
 		}
 	} else
@@ -273,13 +305,13 @@ void enable(bool on)
 	if (on == en) return;
 	en = on;
 	have_ref = false;
-	buf.clear();
+	buf.clear(); binfo.clear();
 	rebase = false;
 	if (!on) clear_written_locked();
 	snr_reset_flag = true;
 }
 
-void rx_char(int c)
+static void rx_char_impl(int c, const callid::cc &ci)
 {
 	if (!en) return;
 	std::lock_guard<std::mutex> g(mx);
@@ -290,8 +322,22 @@ void rx_char(int c)
 	c = toupper(c);
 	if (c == ' ' && (buf.empty() || buf[buf.size() - 1] == ' ')) return;
 	buf += (char)c;
-	if (buf.size() > 600) buf.erase(0, buf.size() - 600);
+	callid::cc x = ci; x.ch = (char)c;
+	binfo.push_back(x);
+	if (buf.size() > 600) { buf.erase(0, buf.size() - 600); binfo.erase(binfo.begin(), binfo.end() - buf.size()); }
 	if (c == ' ') parse();
+}
+
+void rx_char(int c)
+{
+	callid::cc ci; ci.ch = 0; ci.conf = -1; ci.a1 = ci.a2 = 0; ci.p1 = ci.p2 = 0;
+	rx_char_impl(c, ci);
+}
+
+void rx_char_conf(int c, float conf, char a1, float p1, char a2, float p2)
+{
+	callid::cc ci; ci.ch = 0; ci.conf = conf; ci.a1 = a1; ci.p1 = p1; ci.a2 = a2; ci.p2 = p2;
+	rx_char_impl(c, ci);
 }
 
 void snr_update(double snr)
@@ -321,7 +367,7 @@ void tick()
 		// the cursor was moved or the VFO was tuned: another station
 		clear_written_locked();
 		have_ref = false;
-		buf.clear();
+		buf.clear(); binfo.clear();
 		snr_reset_flag = true;
 	}
 }
@@ -342,7 +388,7 @@ void new_station()
 	std::lock_guard<std::mutex> g(mx);
 	if (!en) return;
 	clear_written_locked();
-	buf.clear();
+	buf.clear(); binfo.clear();
 	have_ref = true;
 	ref_f = cur_f();
 	rebase = false;
@@ -361,7 +407,7 @@ void reset_state()
 	w_call.clear(); w_name.clear(); w_qth.clear(); w_rst.clear(); w_loc.clear();
 	locked = 0;
 	have_ref = false;
-	buf.clear();
+	buf.clear(); binfo.clear();
 	snr_reset_flag = true;
 }
 

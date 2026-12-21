@@ -1069,7 +1069,8 @@ void cw::deepcw_feed(const double *buf, int len)
 		dcw->process(buf, len, samplerate, frequency, bw);
 	deepcw_diag(buf, len);
 	std::string txt;
-	bool got = dcw->get_text(txt);
+	std::vector<deepcw::charinfo> tinfo;
+	bool got = dcw->get_text(txt, tinfo);
 	if (bf_holding) {
 		// text of the replayed history is only shown when it is long enough (not "E", "TT", ...)
 		if (got) bf_hold += txt;
@@ -1082,6 +1083,7 @@ void cw::deepcw_feed(const double *buf, int len)
 			for (const char *p = mk; *p; p++) put_rx_char(*p, FTextBase::CTRL);
 			bf_marker = false;
 			txt = bf_hold;
+			tinfo.clear();
 			got = true;
 			bf_hold.clear();
 		} else if (bf_now_ms() >= bf_hold_until) {
@@ -1095,7 +1097,10 @@ void cw::deepcw_feed(const double *buf, int len)
 	if (!txt.empty())
 		for (size_t n = 0; n < txt.length(); n++) {
 			put_rx_char(txt[n], FTextBase::RECV);
-			autofill::rx_char(txt[n]);
+			if (tinfo.size() == txt.size() && txt[n] != ' ')
+				autofill::rx_char_conf(txt[n], tinfo[n].conf, tinfo[n].alt1, tinfo[n].p1, tinfo[n].alt2, tinfo[n].p2);
+			else
+				autofill::rx_char(txt[n]);
 		}
 	{	// SK / 73 / TU (88) followed by a pause of a few seconds: the next transmission starts on a new line
 		static std::string curw, lastw;

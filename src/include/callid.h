@@ -33,6 +33,13 @@ bool is_call_rx(const std::string &w);
 // distance between two strings; substitutions between letters with similar Morse code are cheap
 double wdist(const std::string &a, const std::string &b);
 
+// One received character with the decoder's confidence and its two best alternative letters.
+struct cc { char ch; float conf; char a1; float p1; char a2; float p2; };
+// Several readings of the same call sign (tokens with per-character confidence) are aligned on the most confident
+// one and every character position is decided by the summed posterior of the chosen letters AND the alternatives.
+// Returns "" unless at least two readings take part. plausible: optional syntax / prefix check of the result.
+std::string vote_call(const std::vector<std::vector<cc> > &tokens, bool (*plausible)(const std::string &), int *used = 0);
+
 // words = received words (upper case). plausible: optional check (e.g. the prefix is in the DXCC list), may be 0.
 // Returns the most probable call sign (empty if there is no evidence); support = how strong the evidence is
 // (1.0 ~ one clean reading, 2.0 ~ the same call sign twice).
