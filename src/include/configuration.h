@@ -619,7 +619,7 @@
               150)                                                                      \
         ELEM_(int, CWdeepdelay, "CWDEEPDELAY",                                          \
               "DeepCW decode delay in seconds (accuracy vs. latency)",                  \
-              2)                                                                        \
+              1)                                                                        \
         ELEM_(bool, CWuseSOMdecoding, "CWUSESOMDECODING",                               \
               "Self Organizing Map decoding",                                           \
               false)                                                                    \

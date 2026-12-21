@@ -1025,7 +1025,7 @@ void cw::deepcw_feed(const double *buf, int len)
 	if (bw < 25) bw = 25;
 	if (bw > 700) bw = 700;
 	dcw->set_delay(progdefaults.CWdeepdelay);
-	dcw->set_noise_scale(2.0);	// fixed (tested: 1.5..3 all equivalent, 2.0 in the middle)
+	dcw->set_noise_scale(1.0);	// fixed (tested on weak real and noisy recordings: 1.0 is marginally best)
 
 	// history ring (30 s of the raw audio) and detection of "the cursor jumped to another signal"
 	double hs = progdefaults.CWdeephist;

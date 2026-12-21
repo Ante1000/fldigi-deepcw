@@ -579,7 +579,7 @@ struct engine::impl {
 		transcript_nonempty(false), generation(0)
 	{
 		st_windows = 0; st_fail = 0; st_chars = 0; st_in_samples = 0;
-		st_ms = 0; st_in_rms = 0; st_band_rms = 0; st_snr_db = 0; st_snr500 = 0; st_snr500_win = 0; snr500_ok = false; snr_reset_req = false; snr500_cnt = 0; nb_lo = -1; nb_hi = -1; noise_scale_a = getenv("DEEPCW_NK") ? atof(getenv("DEEPCW_NK")) : 1.0; noise_scale = 1.0; norm_mode = getenv("DEEPCW_NORM") ? atoi(getenv("DEEPCW_NORM")) : 1; blk_acc = 0; blk_n = 0; delay_req = 0; reset_req = false; cur_delay = 2;
+		st_ms = 0; st_in_rms = 0; st_band_rms = 0; st_snr_db = 0; st_snr500 = 0; st_snr500_win = 0; snr500_ok = false; snr_reset_req = false; snr500_cnt = 0; nb_lo = -1; nb_hi = -1; noise_scale_a = getenv("DEEPCW_NK") ? atof(getenv("DEEPCW_NK")) : 1.0; noise_scale = 1.0; norm_mode = getenv("DEEPCW_NORM") ? atoi(getenv("DEEPCW_NORM")) : 1; blk_acc = 0; blk_n = 0; delay_req = 0; reset_req = false; cur_delay = 1;
 	}
 
 	void reset_locked()
