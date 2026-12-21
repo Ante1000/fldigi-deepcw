@@ -379,6 +379,7 @@ static Fl_Counter2	*cntDeepBW = (Fl_Counter2 *)0;
 static Fl_Counter2	*cntDeepDelay = (Fl_Counter2 *)0;
 static bool		deepcw_bar_on = false;
 Fl_Check_Button		*btnMVAutoSql = (Fl_Check_Button *)0;
+#define DEEPCW_BUILD_SUFFIX ".01"
 static void deepcw_layout();
 static void deepcw_call4_sync();
 static void cb_cntDeepBW(Fl_Widget *w, void *);
@@ -8205,7 +8206,7 @@ std::string xcvr_title;
 void update_main_title()
 {
 	std::string buf = argv_window_title;
-	buf.append(" ver").append(PACKAGE_VERSION);
+	buf.append(" ver").append(PACKAGE_VERSION).append(DEEPCW_BUILD_SUFFIX);	// shows which DeepCW build is running
 	if (!xcvr_title.empty()) {
 		buf.append(" / ").append(xcvr_title);
 	}
