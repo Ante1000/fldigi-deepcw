@@ -3,6 +3,7 @@
 #include "spacefix.h"
 #include "callid.h"
 #include "names.h"
+#include "spacefix_en.h"
 #include <algorithm>
 #include <cctype>
 #include <chrono>
@@ -100,7 +101,7 @@ const char *const WORDS[] = {
 };
 
 std::set<std::string> &strong_set() { static std::set<std::string> s; if (s.empty()) for (const char *const *p = STRONG; *p; p++) s.insert(*p); return s; }
-std::set<std::string> &word_set()   { static std::set<std::string> s; if (s.empty()) for (const char *const *p = WORDS; *p; p++) s.insert(*p); return s; }
+std::set<std::string> &word_set()   { static std::set<std::string> s; if (s.empty()) { for (const char *const *p = WORDS; *p; p++) s.insert(*p); for (const char *const *p = EN_WORDS; *p; p++) s.insert(*p); } return s; }
 
 bool is_alpha(char c) { return c >= 'A' && c <= 'Z'; }
 bool is_digit(char c) { return c >= '0' && c <= '9'; }
@@ -388,7 +389,9 @@ void apply_call(std::vector<std::string> &t, const std::string &call, size_t &ch
 
 // ---- careful spelling correction ----------------------------------------------------------------------------
 // Words that are NOT ordinary English (jargon, maker names): a near miss of such a word is a typo, not another word.
-// (Ordinary English words are not corrected without context: tested on 3000 common words, a free correction against the whole
+// (Tested with the 1464-word English list as candidates: 8 of 27 typos in a realistic text were fixed, but 6% of other common words
+// were changed too (CAPTAIN->CERTAIN, COURT->COUNT); with cost <= 0.55 and 7+ letters 3 fixes against 0.9% changed words. Not worth it.
+// Ordinary English words are not corrected without context: tested on 3000 common words, a free correction against the whole
 // vocabulary changed 2% of them - RIGHT->NIGHT, FUNNY->SUNNY, TRAIN->RAIN ...)
 namespace {
 

@@ -958,6 +958,7 @@ EXTRA_fldigi_SOURCES += \
 	include/autofill.h \
 	include/callid.h \
 	include/names.h \
+	include/spacefix_en.h \
 	include/spacefix.h \
 	include/Viewer.h \
 	include/viewpsk.h \
