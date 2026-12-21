@@ -195,10 +195,44 @@ bool try_join(std::string &p0, const std::string &p1)
 	return false;
 }
 
+// a part of a glued token: CW abbreviation, report, 73 / 88 or a call sign (never an ordinary English word, never a name)
+bool is_item(const std::string &s)
+{
+	if (s.size() < 2) return false;
+	if (is_strong(s) || is_report(s)) return true;
+	static std::set<std::string> ab;
+	if (ab.empty()) for (const char *const *q = WORDS; *q; q++) ab.insert(*q);
+	if (ab.count(s)) return true;
+	return s.size() >= 4 && is_callsign(s);
+}
+// a delimiter: after it a space is certain (TU, 73, 88, reports and the other procedural abbreviations of the strong list)
+bool is_delim(const std::string &s) { return is_strong(s) || is_report(s); }
+
 // splits a glued token; returns the parts (empty if nothing to do)
-std::vector<std::string> try_split(const std::string &t)
+std::vector<std::string> try_split(const std::string &t0)
 {
 	std::vector<std::string> out;
+	// a question mark ends a word: QTH?FB -> QTH? FB, DL8E?73 -> DL8E? 73
+	{
+		size_t q = t0.find('?');
+		if (q != std::string::npos && q + 1 < t0.size() && t0.find_first_not_of('?') != std::string::npos) {
+			size_t b = 0;
+			for (size_t i = 0; i < t0.size(); i++)
+				if (t0[i] == '?' && i + 1 < t0.size() && t0[i + 1] != '?') { out.push_back(t0.substr(b, i + 1 - b)); b = i + 1; }
+			if (out.size() >= 1 && b < t0.size()) {
+				out.push_back(t0.substr(b));
+				std::vector<std::string> fin;
+				for (size_t i = 0; i < out.size(); i++) {
+					std::vector<std::string> sub = try_split(out[i]);
+					if (sub.empty()) fin.push_back(out[i]); else fin.insert(fin.end(), sub.begin(), sub.end());
+				}
+				return fin;
+			}
+			out.clear();
+		}
+	}
+	std::string t = t0, tail;
+	while (!t.empty() && t[t.size() - 1] == '?') { tail += '?'; t.erase(t.size() - 1); }	// FBTU? -> FB TU?
 	size_t n = t.size();
 	if (n < 4 || n > MAXLEN || is_known(t)) return out;
 	for (size_t i = 0; i < n; i++) if (!is_alnum(t[i]) && t[i] != '/') return out;
@@ -207,21 +241,34 @@ std::vector<std::string> try_split(const std::string &t)
 		std::string mid = t.substr(2, n - 4);
 		if (mid.size() >= 2) { out.push_back("CQ"); out.push_back(mid); out.push_back("DE"); return out; }
 	}
-	// two known parts
-	for (size_t i = 2; i + 2 <= n; i++) {
-		std::string a = t.substr(0, i), b = t.substr(i);
-		// normal CW gluing: VY73, TU73, RST599, UR599
-		if (b == "73" || b == "88" || ((a == "RST" || a == "UR") && is_report(b))) continue;
-		if (is_part(a) && is_part(b)) { out.push_back(a); out.push_back(b); return out; }
-	}
-	// three known parts (e.g. CQDEDL8E would be CQ DE DL8E)
-	for (size_t i = 2; i + 4 <= n; i++) {
-		std::string a = t.substr(0, i);
-		if (!is_part(a)) continue;
-		for (size_t j = i + 2; j + 2 <= n; j++) {
-			std::string b = t.substr(i, j - i), c = t.substr(j);
-			if (c == "73" || c == "88") continue;
-			if (is_part(b) && is_part(c)) { out.push_back(a); out.push_back(b); out.push_back(c); return out; }
+	// the whole token made of known parts (fewest parts): TU73SK -> TU 73 SK, 599TU -> 599 TU, FBTU -> FB TU
+	std::vector<int> cnt(n + 1, 1000), prev(n + 1, -1);
+	cnt[0] = 0;
+	for (size_t e = 2; e <= n; e++)
+		for (size_t b = 0; b + 2 <= e; b++) {
+			if (cnt[b] >= 1000) continue;
+			if (is_item(t.substr(b, e - b)) && cnt[b] + 1 < cnt[e]) { cnt[e] = cnt[b] + 1; prev[e] = (int)b; }
+		}
+	if (cnt[n] >= 2 && cnt[n] < 1000) {
+		std::vector<std::string> parts;
+		for (size_t e = n; e > 0; e = (size_t)prev[e]) parts.insert(parts.begin(), t.substr(prev[e], e - prev[e]));
+		bool delim = false;
+		// split when every part is a CW abbreviation / report / call sign (as before), or when one part is TU, 73, 88, a report
+		// or a call sign: GEAR and DROP are words (GE + AR, DR + OP), TU73SK is not
+		bool allp = true;
+		for (size_t i = 0; i < parts.size(); i++) {
+			if (!is_part(parts[i])) allp = false;
+			if (parts[i] == "TU" || parts[i] == "73" || parts[i] == "88" || is_report(parts[i]) || (parts[i].size() >= 4 && is_callsign(parts[i]))) delim = true;
+		}
+		if (allp) delim = true;
+		// normal CW gluing stays: VY73, TNX73, FB73 (the first part is not TU), RST599, UR599
+		if (parts.size() == 2 && (parts[1] == "73" || parts[1] == "88") && parts[0] != "TU") delim = false;
+		if (parts.size() == 2 && (parts[0] == "RST" || parts[0] == "UR") && is_report(parts[1])) delim = false;
+		if (delim) {
+			for (size_t i = 0; i + 1 < parts.size(); i++)	// RST599 / UR599 stay glued
+				if ((parts[i] == "RST" || parts[i] == "UR") && is_report(parts[i + 1])) { parts[i] += parts[i + 1]; parts.erase(parts.begin() + i + 1); }
+			if (!tail.empty()) parts.back() += tail;
+			return parts;
 		}
 	}
 	return out;
