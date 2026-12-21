@@ -173,13 +173,26 @@ int lev(const std::string &a, const std::string &b)
 	return d[b.size()];
 }
 
-double subcost(char a, char b)
+double subcost_calc(char a, char b)
 {
 	if (a == b) return 0;
 	int l = lev(morse(a), morse(b));
 	if (l == 1) return 0.5;		// one dot/dash different: 5<->H, 6<->B, E<->T, 3<->V ...
 	if (l == 2) return 0.8;
 	return 1.0;
+}
+
+double subcost(char a, char b)
+{
+	// table of the costs of the 128 x 128 characters (computed once)
+	static float tab[128][128];
+	static bool ready = false;
+	if (!ready) {
+		for (int i = 0; i < 128; i++) for (int j = 0; j < 128; j++) tab[i][j] = (float)subcost_calc((char)i, (char)j);
+		ready = true;
+	}
+	if ((unsigned char)a >= 128 || (unsigned char)b >= 128) return a == b ? 0 : 1.0;
+	return tab[(unsigned char)a][(unsigned char)b];
 }
 
 double indelcost(char c)

@@ -133,6 +133,44 @@ bool is_part(const std::string &s) { return s.size() >= 2 && (is_strong(s) || is
 // ---- rules ---------------------------------------------------------------------------------------------------
 const size_t MAXLEN = 16;
 
+// Plain English function words and units. A call sign is never built from them: "A 20M", "IN 2 HRS", "TO 2 HRS", "OR 2 SO", "W4 ON",
+// "S7 DUE" and "SP9 AREA" are text, not call signs (found by testing the correction on a plain English QSO text).
+bool is_stop(const std::string &s)
+{
+	static const char *const w[] = {
+		"A", "I", "AN", "AS", "AT", "BE", "BY", "DO", "HE", "IF", "IN", "IS", "IT", "ME", "MY", "NO", "OF", "ON", "OR", "SO", "TO",
+		"UP", "US", "WE", "ALL", "AND", "ANY", "ARE", "BUT", "CAN", "DAY", "DID", "DUE", "FOR", "GET", "HAD", "HAS", "HER", "HIM",
+		"HIS", "HOW", "HRS", "ITS", "LET", "MAY", "NEW", "NOT", "NOW", "OLD", "ONE", "OUR", "OUT", "OWN", "SAY", "SEE", "SHE",
+		"THE", "TOO", "TWO", "USE", "WAS", "WAY", "WHO", "WHY", "YES", "YET", "YOU", "AREA", "FROM", "HAVE", "THAT", "THIS",
+		"WITH", "WILL", "YOUR", "WHEN", "WHAT", 0 };
+	for (const char *const *p = w; *p; p++) if (s == *p) return true;
+	return false;
+}
+// a number with a unit: 20M, 100W, 14C, 15M, 700M, 3KHZ ...
+bool is_unit(const std::string &s)
+{
+	size_t i = 0;
+	while (i < s.size() && is_digit(s[i])) i++;
+	if (i == 0 || i == s.size()) return false;
+	const std::string u = s.substr(i);
+	return u == "M" || u == "W" || u == "C" || u == "K" || u == "KHZ" || u == "MHZ" || u == "FT" || u == "HRS" || u == "PCT" ||
+	       u == "MPH" || u == "DEG" || u == "DB" || u == "KW" || u == "WATTS" || u == "MI";
+}
+// a call sign has 1 to 3 letters after the last digit (the base call; a suffix after a slash is ignored)
+bool call_suffix_ok(const std::string &j)
+{
+	std::string b = j.substr(0, j.find('/'));
+	size_t k = b.find_last_of("0123456789");
+	return k != std::string::npos && b.size() - k - 1 <= 3;
+}
+// may these pieces be joined into a call sign? (never English words or units)
+bool call_join_ok(const std::string &j, const std::string &a, const std::string &b, const std::string &c = std::string())
+{
+	if (is_stop(a) || is_stop(b) || is_unit(a) || is_unit(b)) return false;
+	if (!c.empty() && (is_stop(c) || is_unit(c))) return false;
+	return call_suffix_ok(j);
+}
+
 // returns true if p0/p1 were joined into p0
 bool try_join(std::string &p0, const std::string &p1)
 {
@@ -151,7 +189,7 @@ bool try_join(std::string &p0, const std::string &p1)
 		if (p1.size() >= 2 && p1.size() <= 3 && j.size() >= 4 && is_strong(j) && p0.size() >= 2) { p0 = j; return true; }
 		return false;
 	}
-	if (is_callsign(j) || is_strong(j)) { p0 = j; return true; }
+	if (is_strong(j) || (is_callsign(j) && call_join_ok(j, p0, p1))) { p0 = j; return true; }
 	return false;
 }
 
@@ -348,6 +386,121 @@ void apply_call(std::vector<std::string> &t, const std::string &call, size_t &ch
 }
 }	// namespace
 
+// ---- careful spelling correction ----------------------------------------------------------------------------
+// Words that are NOT ordinary English (jargon, maker names): a near miss of such a word is a typo, not another word.
+// (Ordinary English words are not corrected without context: tested on 3000 common words, a free correction against the whole
+// vocabulary changed 2% of them - RIGHT->NIGHT, FUNNY->SUNNY, TRAIN->RAIN ...)
+namespace {
+
+const char *const JARGON[] = {
+	"CUAGN", "CONDX", "ALINCO", "AMERITRON", "BEGALI", "BUDDIPOLE", "CHECKLOG", "CONTESTER", "CUSHCRAFT", "DIGIRIG",
+	"ELECRAFT", "ENDFED", "FLEXRADIO", "HEATHKIT", "INNOANTENNA", "INRAD", "MAGLOOP", "MICROHAM", "MONOBANDER",
+	"MULTIBAND", "NISSEI", "OPTIBEAM", "PALSTAR", "POLYPHASER", "PROXEL", "PUTIKEEG", "SCHURR", "SHWRS", "SIRIO", "SKIPZONE",
+	"SLOPER", "SOTABEAM", "SPIDERBEAM", "STEPPIR", "TENTEC", "TIGERTRONICS", "TIMEWAVE", "TWINLEAD", "TWINWIRE", "ULTRABEAM",
+	"VIBROPLEX", "XIEGU", "YAESU", "BCNU", "XCVR", "XMTR", "RPRT", "SASE", "TNX", "TKS", 0
+};
+// Words of a topic: they are accepted as corrections only right after the topic word (WX ... / RIG ... / ANT ...), where the
+// slot has only a few possible fillers.
+const char *const WX_WORDS[] = {
+	"WARM", "HOT", "COLD", "COOL", "CHILLY", "FREEZING", "SUNNY", "CLEAR", "CLOUDY", "CLDY", "OVERCAST", "FINE", "FAIR",
+	"MILD", "RAIN", "RAINING", "SHOWERS", "DRIZZLE", "SNOW", "SNOWING", "SLEET", "HAIL", "FOG", "FOGGY", "MIST", "HAZE", "HAZY",
+	"HUMID", "DRY", "WET", "WIND", "WINDY", "BREEZY", "CALM", "GUSTY", "GALE", "STORM", "THUNDER", "LIGHTNING", "PARTLY", 0
+};
+const char *const RIG_WORDS[] = {
+	"YAESU", "ICOM", "KENWOOD", "ELECRAFT", "FLEX", "HERMES", "ANAN", "FLEXRADIO", "APACHE", "XIEGU", "TENTEC", "ELAD", "HEATHKIT",
+	"HOMEBREW", "HOME", "MADE", "KNWD", 0
+};
+const char *const ANT_WORDS[] = {
+	"DIPOLE", "YAGI", "BEAM", "VERTICAL", "ENDFED", "SLOPER", "INVERTED", "LOOP", "QUAD", "DELTA", "TRAP", "HELICAL",
+	"WINDOM", "VERT", "HORIZ", "WIRE", 0
+};
+
+// distance with the typical CW receive errors (callid::wdist: E/T/I/A/N lost or added = 0.5, one dot/dash different = 0.5,
+// K <-> NT = 0.45 ...) plus the typical sending error: two neighbouring letters swapped (0.6).
+double tdist(const std::string &a, const std::string &b)
+{
+	double d = callid::wdist(a, b);
+	if (d <= 0.6) return d;		// a swap costs at least 0.6
+	for (size_t i = 0; i + 1 < a.size(); i++) {
+		if (a[i] == a[i+1]) continue;
+		std::string s = a; std::swap(s[i], s[i+1]);
+		d = std::min(d, 0.6 + callid::wdist(s, b));
+	}
+	return d;
+}
+
+bool plain_word(const std::string &w)
+{
+	for (size_t i = 0; i < w.size(); i++) if (!is_alpha(w[i])) return false;
+	return true;
+}
+
+// the one clear candidate for w in the list (0 = none)
+const char *pick(const std::string &w, const char *const *list)
+{
+	const double limit = w.size() <= 6 ? 0.55 : (w.size() <= 8 ? 1.05 : 1.1);
+	double best = 1e9, second = 1e9; const char *bw = 0;
+	for (const char *const *p = list; *p; p++) {
+		const std::string x = *p;
+		if (x.size() < 4 || x.size() + 2 < w.size() || w.size() + 2 < x.size()) continue;
+		double d = tdist(w, x);
+		if (d < best) { second = best; best = d; bw = *p; }
+		else if (d < second) second = d;
+	}
+	if (!bw || best > limit) return 0;
+	if (second - best < 0.4) return 0;		// two similar candidates: not clear
+	const std::string x = bw;
+	if (x[0] != w[0] && best > 0.5) return 0;	// the first letter stays (unless one cheap dot/dash confusion)
+	// an inflected form of the candidate (ELEMENTS, SNOWY ...) is correct English, not a typo
+	static const char *const suf[] = { "S", "ES", "D", "ED", "ER", "ERS", "ING", "LY", "Y", "AL", 0 };
+	for (const char *const *q = suf; *q; q++) {
+		const std::string t = *q;
+		if (w.size() == x.size() + t.size() && w.compare(0, x.size(), x) == 0 && w.compare(x.size(), t.size(), t) == 0) return 0;
+		if (x.size() == w.size() + t.size() && x.compare(0, w.size(), w) == 0 && x.compare(w.size(), t.size(), t) == 0) return 0;
+	}
+	return bw;
+}
+
+bool in_list(const std::string &w, const char *const *list)
+{
+	for (const char *const *p = list; *p; p++) if (w == *p) return true;
+	return false;
+}
+
+// did one of the last 6 words (up to the end of the sentence) equal one of 'keys'?
+bool topic_before(const std::vector<std::string> &before, const char *k1, const char *k2 = 0)
+{
+	size_t n = before.size();
+	for (size_t i = 0; i < 6 && i < n; i++) {
+		const std::string &t = before[n - 1 - i];
+		if (t == "K" || t == "KN" || t == "BK" || t == "SK" || t == "AR" || t == "DE" || t == "?" ) return false;
+		if (t == k1 || (k2 && t == k2)) return true;
+	}
+	return false;
+}
+
+}	// namespace
+
+std::string typo_fix(const std::string &w, const std::vector<std::string> &before)
+{
+	// only plain words of 5 or more letters that we do not know (calls, reports, names, numbers are left alone)
+	if (w.size() < 4 || w.size() > 14 || !plain_word(w)) return w;
+	if (is_known(w) || in_list(w, WX_WORDS) || in_list(w, RIG_WORDS) || in_list(w, ANT_WORDS)) return w;
+	const char *r = 0;
+	if (w.size() >= 5) r = pick(w, JARGON);
+	if (!r) {
+		if (topic_before(before, "WX")) r = pick(w, WX_WORDS);
+		else if (topic_before(before, "RIG", "TRX")) r = pick(w, RIG_WORDS);
+		else if (topic_before(before, "ANT", "ANTENNA")) r = pick(w, ANT_WORDS);
+	}
+	return r ? std::string(r) : w;
+}
+
+std::string typo_fix(const std::string &w)
+{
+	return typo_fix(w, std::vector<std::string>());
+}
+
 std::string retro(const std::string &in, const std::string &call)
 {
 	std::vector<std::string> tok;
@@ -371,7 +524,7 @@ std::string retro(const std::string &in, const std::string &call)
 		if (i + 2 < n && a.size() <= 3 && tok[i+1].size() <= 3 && tok[i+2].size() <= 3 &&
 		    !is_known(a) && !is_known(tok[i+1]) && !is_known(tok[i+2])) {
 			std::string j = a + tok[i+1] + tok[i+2];
-			if (j.size() >= 4 && (is_callsign(j) || is_strong(j))) { out.push_back(j); i += 2; changed++; continue; }
+			if (j.size() >= 4 && (is_strong(j) || (is_callsign(j) && call_join_ok(j, a, tok[i+1], tok[i+2])))) { out.push_back(j); i += 2; changed++; continue; }
 		}
 		if (i + 1 < n) {
 			std::string j = a;
@@ -384,6 +537,11 @@ std::string retro(const std::string &in, const std::string &call)
 		out.push_back(a);
 	}
 	if (call.size() >= 4) apply_call(out, call, changed);
+	for (size_t i = 0; i < out.size(); i++) {
+		std::vector<std::string> before(out.begin() + (i > 6 ? i - 6 : 0), out.begin() + i);
+		std::string f = typo_fix(out[i], before);
+		if (f != out[i]) { out[i] = f; changed++; }
+	}
 	// control condition: when most of the text would change, it is not text we understand
 	if (n >= 6 && changed * 5 > n * 2) return in;
 	std::string r;
