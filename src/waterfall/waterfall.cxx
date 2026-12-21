@@ -136,6 +136,7 @@ static RGB RGByellow  = {254,254,0};
 //static RGB RGBblue    = {0,0,255};
 static RGB RGBred     = {254,0,0};
 static RGB RGBwhite   = {254,254,254};
+static RGB RGBgreenC  = {0,230,0};
 //static RGB RGBblack   = {0,0,0};
 //static RGB RGBmagenta = {196,0,196};
 
@@ -420,7 +421,7 @@ void WFdisp::makeMarker()
 		int incr = y * scale_width;
 		int msize = (y + 1) * RGBsize * step / 4;
 		for (int i = -msize; i <= msize; i++)
-			*(clrM + i + incr) = RGBwhite;
+			*(clrM + i + incr) = RGBgreenC;	// centre bar of the mouse-selection box: green
 
 		if (xp - (bw_lo + msize) > 0)
 			for (int i = bw_lo - msize; i <= bw_lo + msize; i++)

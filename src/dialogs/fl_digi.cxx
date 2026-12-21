@@ -1234,6 +1234,7 @@ void select_tab_tree(const char *tab)
 void open_config(const char *tab)
 {
 	select_tab_tree(tab);
+	deepcw_ui_apply();
 	dlgConfig->show();
 }
 
@@ -2730,6 +2731,7 @@ void cb_mnu_config_dialog(Fl_Menu_*, void*)
 		select_tab_tree(TAB_STATION);
 		first_tab_select = false;
 	}
+	deepcw_ui_apply();
 	dlgConfig->show();
 }
 
@@ -9525,6 +9527,26 @@ static void deepcw_ui_set_mode(trx_mode id)
 	viewer_sql_ui_update();
 	static bool applied = false;
 	bool on = (id == MODE_CW) && progdefaults.CWdeepcw;
+	// Configuration dialog: depends only on the setting (not on the current mode) and is
+	// re-applied every time, so the widgets can never end up half active / half greyed.
+	{
+		const bool cfg = progdefaults.CWdeepcw;
+		Fl_Widget *classic_cfg[] = {
+			btnCWuseSOMdecoding, btnCWrcvTrack, cntCWrange, cntCWbandwidth,
+			btnCWmfilt, mnu_cwrx_attack, mnu_cwrx_decay, btn_cw_tracking_defaults,
+			btn_show_embedded_CW_controls };
+		for (int i = 0; i < (int)(sizeof(classic_cfg) / sizeof(classic_cfg[0])); i++) {
+			if (!classic_cfg[i]) continue;
+			if (cfg) { if (classic_cfg[i]->active()) classic_cfg[i]->deactivate(); }
+			else if (!classic_cfg[i]->active()) classic_cfg[i]->activate();
+		}
+		Fl_Widget *deep_cfg[] = { cntCWsmeterCal, cntCWdeephist };
+		for (int i = 0; i < 2; i++) {
+			if (!deep_cfg[i]) continue;
+			if (cfg) { if (!deep_cfg[i]->active()) deep_cfg[i]->activate(); }
+			else if (deep_cfg[i]->active()) deep_cfg[i]->deactivate();
+		}
+	}
 	if (on == applied) { put_cw_status_refresh(); return; }
 	applied = on;
 	if (MODEstatus) MODEstatus->align((on ? FL_ALIGN_CENTER : FL_ALIGN_LEFT) | FL_ALIGN_INSIDE);
@@ -9540,19 +9562,12 @@ static void deepcw_ui_set_mode(trx_mode id)
 		wg->position(wg->x() + d, wg->y());
 	}
 	status_group_A_left(on ? 2 * bwCounter : 112);
-	// "Show embedded controls" has no effect while DeepAI is on (our bar stays visible)
-	if (btn_show_embedded_CW_controls) {
-		if (on) btn_show_embedded_CW_controls->deactivate();
-		else btn_show_embedded_CW_controls->activate();
-	}
 	if (id == MODE_CW && cws_group && status_group_A) {
 		if (progdefaults.show_CW_controls && !on) { status_group_A->hide(); cws_group->show(); }
 		else { cws_group->hide(); status_group_A->show(); }
 	}
 	Fl_Widget *classic_only[] = {
 		btnSQL, btnPSQL,
-		btnCWuseSOMdecoding, btnCWrcvTrack, cntCWrange, cntCWbandwidth,
-		btnCWmfilt, mnu_cwrx_attack, mnu_cwrx_decay, btn_cw_tracking_defaults,
 		cntcwsrange, btncwsrcvTrack, btncwsuseSOMdecoding, btncwsmfilt, cntcwsbandwidth };
 	for (int i = 0; i < (int)(sizeof(classic_only) / sizeof(classic_only[0])); i++) {
 		if (!classic_only[i]) continue;

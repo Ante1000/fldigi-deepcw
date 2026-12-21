@@ -1101,10 +1101,27 @@ void cw::deepcw_feed(const double *buf, int len)
 		static std::string curw, lastw;
 		static long long last_txt = 0;
 		static bool nl_done = true;
+		static bool sig = false;	// last completed word was a sign-off (SK, TU, 73, 88, BEST, ...)
+		static int  e_cnt = 0;		// lone "E" words seen after the sign-off
 		long long nowt = bf_now_ms();
+		// a sign-off word followed by "EE" or "E E": the exchange is over, start a new line
+		auto signoff = [](const std::string &w) {
+			static const char *K[] = { "SK", "TU", "73", "88", "BEST", "CUAGN", "CUL", "GL", "GB", "TNX", "TKS" };
+			for (size_t i = 0; i < sizeof(K) / sizeof(K[0]); i++) if (w == K[i]) return true;
+			return w.size() > 2 && (w.compare(w.size() - 2, 2, "73") == 0 || w.compare(w.size() - 2, 2, "88") == 0);
+		};
+		auto word_done = [&](const std::string &w) {
+			if (w.empty()) return;
+			bool allE = w.find_first_not_of('E') == std::string::npos;
+			if (signoff(w)) { sig = true; e_cnt = 0; }
+			else if (sig && allE) {
+				if (w.size() >= 2 || ++e_cnt >= 2) { put_rx_char('\n', FTextBase::RECV); sig = false; e_cnt = 0; }
+			}
+			else { sig = false; e_cnt = 0; }
+		};
 		if (!txt.empty()) {
 			for (size_t q = 0; q < txt.size(); q++) {
-				if (txt[q] == ' ' || txt[q] == '\n') { if (!curw.empty()) { lastw = curw; curw.clear(); } }
+				if (txt[q] == ' ' || txt[q] == '\n') { if (!curw.empty()) { word_done(curw); lastw = curw; curw.clear(); } }
 				else curw += txt[q];
 			}
 			last_txt = nowt;
@@ -1113,7 +1130,10 @@ void cw::deepcw_feed(const double *buf, int len)
 			const std::string &w = curw.empty() ? lastw : curw;
 			bool ends = w == "SK" || w == "TU" || w == "73" || w == "88" ||
 				(w.size() > 2 && (w.compare(w.size() - 2, 2, "73") == 0 || w.compare(w.size() - 2, 2, "88") == 0));
+			if (!ends && sig && !curw.empty() && curw.find_first_not_of('E') == std::string::npos &&
+				(curw.size() >= 2 || e_cnt >= 1)) ends = true;	// "EE" / "E E" still pending when the signal stops
 			if (ends) put_rx_char('\n', FTextBase::RECV);
+			sig = false; e_cnt = 0;
 			nl_done = true;
 			curw.clear(); lastw.clear();
 		}

@@ -3095,18 +3095,6 @@ Fl_Check_Button *btnCWdeepcw=(Fl_Check_Button *)0;
 static void cb_btnCWdeepcw(Fl_Check_Button* o, void*) {
   progdefaults.CWdeepcw = o->value();
 progdefaults.changed = true;
-  if (cntCWsmeterCal) {
-    if (o->value()) cntCWsmeterCal->activate();
-    else cntCWsmeterCal->deactivate();
-  }
-  if (cntCWdeephist) {
-    if (o->value()) cntCWdeephist->activate();
-    else cntCWdeephist->deactivate();
-  }
-  if (btn_show_embedded_CW_controls) {
-    if (o->value()) btn_show_embedded_CW_controls->deactivate();
-    else btn_show_embedded_CW_controls->activate();
-  }
   deepcw_ui_apply();
 }
 
