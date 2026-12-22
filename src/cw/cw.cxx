@@ -28,6 +28,9 @@
 
 #define CW_DEBUG 0
 
+#ifndef DEEPCW_AB_TEST
+#define DEEPCW_AB_TEST 0	// 1: test build, the RX window shows two rows (A: no cut-off, B: with cut-off)
+#endif
 #include <config.h>
 
 #include <cstring>
@@ -265,6 +268,7 @@ void cw::tx_init()
 void cw::rx_init()
 {
 	if (dcw) dcw->reset();
+	if (dcw2) dcw2->reset();
 	bf_n = 0; bf_ref = -1; bf_marker = false; bf_holding = false; bf_hold.clear();
 	autofill::take_history_request();
 	deepcw_ui_update();
@@ -315,6 +319,7 @@ cw::~cw() {
 	if (bitfilter) delete bitfilter;
 	if (trackingfilter) delete trackingfilter;
 	if (dcw) delete dcw;
+	if (dcw2) delete dcw2;
 	stop_cwio_thread();
 #if USE_LIBGPIOD
 	stop_gpio_thread();
@@ -327,6 +332,7 @@ static int filnbr = -1;
 cw::cw() : modem()
 {
 	dcw = 0;
+	dcw2 = 0;
 	dcw_tried = false;
 	bf_w = bf_n = 0; bf_ref = bf_prev = -1; bf_t = 0; bf_rf = 0; bf_marker = false; bf_holding = false; bf_hold_until = 0;
 	cap |= CAP_BW;
@@ -930,6 +936,10 @@ bool cw::deepcw_active()
 		return false;
 	}
 	LOG_INFO("DeepCW decoder loaded: %s", model.c_str());
+#if DEEPCW_AB_TEST
+	if (!dcw2) dcw2 = new deepcw::engine;
+	if (!dcw2->load(model, json, runtime, err)) { LOG_ERROR("DeepCW (B): %s", err.c_str()); delete dcw2; dcw2 = 0; }
+#endif
 	update_Status();
 	return true;
 }
@@ -1025,8 +1035,30 @@ void cw::deepcw_feed(const double *buf, int len)
 	if (bw < 25) bw = 25;
 	if (bw > 700) bw = 700;
 	dcw->set_delay(1);			// fixed: 1 s (tested best; the bar counter is now the weak signal cut-off)
-	dcw->set_gate_db(progdefaults.CWdeepgate);
 	dcw->set_noise_scale(1.0);	// fixed (tested on weak real and noisy recordings: 1.0 is marginally best)
+#if DEEPCW_AB_TEST
+	if (dcw2 && dcw2->loaded()) {
+		// A/B test: row A without the cut-off, row B with the cut-off of the bottom bar counter
+		dcw->set_gate_db(0);
+		dcw2->set_delay(1);
+		dcw2->set_noise_scale(1.0);
+		dcw2->set_gate_db(progdefaults.CWdeepgate);
+		autofill::take_history_request();	// the history decoding is not available in the A/B test
+		double bwx = bw;
+		static double mkab = -1e9;
+		double totab = frequency + (double)(wf ? (long)wf->rfcarrier() : 0);
+		if (mkab < -1e8 || autofill::qsy_recent()) mkab = totab;
+		else if (fabs(totab - mkab) > autofill::HZ) { mkab = totab; REQ(rx_ab_break); }
+		dcw->process(buf, len, samplerate, frequency, bwx);
+		dcw2->process(buf, len, samplerate, frequency, bwx);
+		deepcw_diag(buf, len);
+		std::string ta, tb;
+		if (dcw->get_text(ta) && !ta.empty()) REQ(rx_ab_add, 0, new std::string(ta));
+		if (dcw2->get_text(tb) && !tb.empty()) REQ(rx_ab_add, 1, new std::string(tb));
+		return;
+	}
+#endif
+	dcw->set_gate_db(progdefaults.CWdeepgate);
 
 	// history ring (30 s of the raw audio) and detection of "the cursor jumped to another signal"
 	double hs = progdefaults.CWdeephist;

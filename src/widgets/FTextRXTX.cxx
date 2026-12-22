@@ -216,6 +216,7 @@ FTextRX::FTextRX(int x, int y, int w, int h, const char *l)
         : FTextView(x, y, w, h, l)
 {
 	retro_anchor = 0;
+	ab_open = false; ab_anchor = 0;
 	memcpy(menu + RX_MENU_SELECT_ALL, FTextView::menu, (FTextView::menu->size() - 1) * sizeof(*FTextView::menu));
 	context_menu = menu;
 	init_context_menu();
@@ -483,7 +484,64 @@ void FTextRX::clear(void)
 	s_text.clear();
 	s_style.clear();
 	retro_anchor = 0;
+	ab_open = false; ab_anchor = 0; ab_a.clear(); ab_b.clear();
 	static_cast<MVScrollbar*>(mVScrollBar)->clear();
+}
+
+// ---- A/B test display -------------------------------------------------------------------------------------------
+// Row A = decoder without the weak signal cut-off, row B = the same signal with the cut-off. The block (two rows) is rewritten
+// as characters arrive; when either row is full the block is closed and the next one starts two lines below.
+void FTextRX::ab_break(void)
+{
+	if (!ab_open) return;
+	ab_open = false;
+	ab_a.clear(); ab_b.clear();
+	add('\n', RECV); add('\n', RECV);
+}
+
+void FTextRX::ab_show(void)
+{
+	int len = tbuf->length();
+	if (!ab_open || ab_anchor > len || ab_anchor < 0) {
+		if (len > 0 && tbuf->byte_at(len - 1) != '\n') add('\n', RECV);
+		ab_anchor = tbuf->length();
+		ab_open = true;
+		len = ab_anchor;
+	}
+	tbuf->remove(ab_anchor, len);
+	sbuf->remove(ab_anchor, len);
+	int ls = tbuf->line_start(tbuf->length());
+	char *lt = tbuf->text_range(ls, tbuf->length());
+	s_text = lt ? lt : "";
+	free(lt);
+	s_style = std::string(s_text.size(), char(FTEXT_DEF + RECV));
+	insert_position(tbuf->length());
+	add("A: ", CTRL);
+	for (size_t i = 0; i < ab_a.size(); i++) add((unsigned int)(unsigned char)ab_a[i], RECV);
+	add('\n', RECV);
+	add("B: ", CTRL);
+	for (size_t i = 0; i < ab_b.size(); i++) add((unsigned int)(unsigned char)ab_b[i], RECV);
+}
+
+void FTextRX::ab_add(int row, const std::string &t)
+{
+	fl_font(textfont(), textsize());
+	const double avail = (double)(text_area.w - mVScrollBar->w() - LEFT_MARGIN - RIGHT_MARGIN) - 2.0 * fl_width("M");
+	for (size_t i = 0; i < t.size(); i++) {
+		unsigned char c = (unsigned char)t[i];
+		if (c == '\n') c = ' ';
+		if (c < ' ' || c >= 0x7f) continue;
+		std::string &r = row ? ab_b : ab_a;
+		if (c == ' ' && (r.empty() || r[r.size() - 1] == ' ')) continue;
+		std::string probe = std::string("A: ") + r + (char)c;
+		if (fl_width(probe.c_str()) >= avail) {
+			if (ab_open) { ab_show(); }	// the full row is displayed before the jump
+			ab_break();
+			if (c == ' ') continue;
+		}
+		(row ? ab_b : ab_a) += (char)c;
+	}
+	ab_show();
 }
 
 // AI spacing corr.: re-corrects the received text since the cursor / VFO was last moved (retro_anchor, at most 600 characters).

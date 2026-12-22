@@ -403,6 +403,8 @@ extern Fl_Check_Button *btnSpaceFix;
 extern void cb_btnSpaceFix(Fl_Widget *w, void *d);
 extern void rx_retro(std::string *call);
 extern void rx_retro_mark();
+extern void rx_ab_add(int row, std::string *s);
+extern void rx_ab_break();
 extern void rx_mark_calls();
 extern void cb_btnAutoFill(Fl_Widget *w, void *d);
 extern Fl_Check_Button *btnMVAutoSql;

@@ -379,7 +379,11 @@ static Fl_Counter2	*cntDeepBW = (Fl_Counter2 *)0;
 static Fl_Counter2	*cntDeepGate = (Fl_Counter2 *)0;
 static bool		deepcw_bar_on = false;
 Fl_Check_Button		*btnMVAutoSql = (Fl_Check_Button *)0;
+#if defined(DEEPCW_AB_TEST) && DEEPCW_AB_TEST
+#define DEEPCW_BUILD_SUFFIX ".03-test"
+#else
 #define DEEPCW_BUILD_SUFFIX ".03"
+#endif
 static void deepcw_layout();
 static void deepcw_call4_sync();
 static void cb_cntDeepBW(Fl_Widget *w, void *);
@@ -3743,6 +3747,17 @@ static void af_watch(void *)
 void rx_mark_calls()
 {
 	if (ReceiveText) ReceiveText->mark_calls();
+}
+
+void rx_ab_add(int row, std::string *s)
+{
+	if (ReceiveText) ReceiveText->ab_add(row, *s);
+	delete s;
+}
+
+void rx_ab_break()
+{
+	if (ReceiveText) ReceiveText->ab_break();
 }
 
 void rx_retro_mark()
