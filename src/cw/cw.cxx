@@ -28,7 +28,7 @@
 
 #define CW_DEBUG 0
 
-// A/B test mode (Ctrl+Q): the RX window shows two rows, A = DeepCW with the default settings (noise 1.0, delay 1 s), B = with the noise level / delay of the bottom bar
+// A/B test mode (Ctrl+Q): the RX window shows two rows, A = DeepCW with the default settings (noise 1.0, delay 1 s), B = with the noise level of the bottom bar
 static volatile bool deepcw_ab_on = false;
 void deepcw_ab_toggle() { deepcw_ab_on = !deepcw_ab_on; }
 #include <config.h>
@@ -954,7 +954,7 @@ void cw::deepcw_diag(const double *buf, int len)
 	if (acc >= 10.0 * samplerate) {
 		acc = 0;
 		LOG_INFO("DeepCW: cursor %.0f Hz, bw %d Hz, delay %d s | %s", frequency,
-			progdefaults.CWdeepbw, progdefaults.CWdeepdelays, dcw->stats().c_str());
+			progdefaults.CWdeepbw, 1, dcw->stats().c_str());
 	}
 
 	if (cap_state == 0) {
@@ -1030,13 +1030,11 @@ void cw::deepcw_feed(const double *buf, int len)
 	double bw = progdefaults.CWdeepbw;
 	if (bw < 25) bw = 25;
 	if (bw > 700) bw = 700;
-	// settings of the bottom bar: noise level multiplier (0.5 ... 6) and decode delay (1 ... 6 s); the weak signal cut-off is not used
+	// settings of the bottom bar: noise level multiplier (0.1 ... 2.0); the decode delay is fixed at 1 s and the weak signal cut-off is not used
 	double nk = progdefaults.CWdeepnoisek;
-	if (nk < 0.5) nk = 0.5;
-	if (nk > 6.0) nk = 6.0;
-	int dl = progdefaults.CWdeepdelays;
-	if (dl < 1) dl = 1;
-	if (dl > 6) dl = 6;
+	if (nk < 0.1) nk = 0.1;
+	if (nk > 2.0) nk = 2.0;
+	const int dl = 1;			// decode delay fixed at 1 s
 	{	// A/B test mode (Ctrl+Q): the second decoder is loaded the first time it is needed
 		static bool ab_was = false;
 		if (deepcw_ab_on && (!dcw2 || !dcw2->loaded())) {
@@ -1056,7 +1054,7 @@ void cw::deepcw_feed(const double *buf, int len)
 		if (ab_now != ab_was) {
 			ab_was = ab_now;
 			if (ab_now) {
-				static const char m1[] = "\n[A/B test: A = noise 1.0 / delay 1 s, B = the bar settings]\n";
+				static const char m1[] = "\n[A/B test: A = noise 1.0, B = the noise level of the bar]\n";
 				for (const char *q = m1; *q; q++) put_rx_char(*q, FTextBase::CTRL);
 			} else {
 				REQ(rx_ab_break);

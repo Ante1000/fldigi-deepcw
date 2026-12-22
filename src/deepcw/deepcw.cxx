@@ -931,7 +931,7 @@ void engine::set_delay(int seconds)
 }
 
 void engine::set_gate_db(double db) { p->gate_db_a = db < 0 ? 0 : (db > 40 ? 40 : db); }
-void engine::set_noise_scale(double k) { p->noise_scale_a = k < 0.2 ? 0.2 : (k > 6 ? 6 : k); }
+void engine::set_noise_scale(double k) { p->noise_scale_a = k < 0.1 ? 0.1 : (k > 6 ? 6 : k); }
 
 double engine::snr_db() const { return p->st_snr_db; }
 
