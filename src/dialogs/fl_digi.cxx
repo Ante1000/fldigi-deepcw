@@ -379,11 +379,7 @@ static Fl_Counter2	*cntDeepBW = (Fl_Counter2 *)0;
 static Fl_Counter2	*cntDeepGate = (Fl_Counter2 *)0;
 static bool		deepcw_bar_on = false;
 Fl_Check_Button		*btnMVAutoSql = (Fl_Check_Button *)0;
-#if defined(DEEPCW_AB_TEST) && DEEPCW_AB_TEST
-#define DEEPCW_BUILD_SUFFIX ".03-test"
-#else
 #define DEEPCW_BUILD_SUFFIX ".03"
-#endif
 static void deepcw_layout();
 static void deepcw_call4_sync();
 static void cb_cntDeepBW(Fl_Widget *w, void *);
@@ -4850,6 +4846,12 @@ int default_handler(int event)
 	Fl_Widget* w = Fl::focus();
 
 	if ((key == FL_F + 4) && Fl::event_alt()) clean_exit(true);
+
+	// Ctrl+T: DeepAI A/B test mode (two rows in the RX window: without / with the weak signal cut-off)
+	if ((key == 't' || key == 'T') && (Fl::event_state() & FL_CTRL) && !Fl::event_alt() && !(Fl::event_state() & FL_SHIFT)) {
+		deepcw_ab_toggle();
+		return 1;
+	}
 
 	if (fl_digi_main->contains(w)) {
 		if (key == FL_Escape || (key >= FL_F && key <= FL_F_Last) ||

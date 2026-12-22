@@ -28,9 +28,9 @@
 
 #define CW_DEBUG 0
 
-#ifndef DEEPCW_AB_TEST
-#define DEEPCW_AB_TEST 0	// 1: test build, the RX window shows two rows (A: no cut-off, B: with cut-off)
-#endif
+// A/B test mode (Ctrl+T): the RX window shows two rows, A = DeepCW without the weak signal cut-off, B = with the cut-off
+static volatile bool deepcw_ab_on = false;
+void deepcw_ab_toggle() { deepcw_ab_on = !deepcw_ab_on; }
 #include <config.h>
 
 #include <cstring>
@@ -936,10 +936,6 @@ bool cw::deepcw_active()
 		return false;
 	}
 	LOG_INFO("DeepCW decoder loaded: %s", model.c_str());
-#if DEEPCW_AB_TEST
-	if (!dcw2) dcw2 = new deepcw::engine;
-	if (!dcw2->load(model, json, runtime, err)) { LOG_ERROR("DeepCW (B): %s", err.c_str()); delete dcw2; dcw2 = 0; }
-#endif
 	update_Status();
 	return true;
 }
@@ -1036,9 +1032,34 @@ void cw::deepcw_feed(const double *buf, int len)
 	if (bw > 700) bw = 700;
 	dcw->set_delay(1);			// fixed: 1 s (tested best; the bar counter is now the weak signal cut-off)
 	dcw->set_noise_scale(1.0);	// fixed (tested on weak real and noisy recordings: 1.0 is marginally best)
-#if DEEPCW_AB_TEST
-	if (dcw2 && dcw2->loaded()) {
-		// A/B test: row A without the cut-off, row B with the cut-off of the bottom bar counter
+	{	// A/B test mode (Ctrl+T): the second decoder is loaded the first time it is needed
+		static bool ab_was = false;
+		if (deepcw_ab_on && (!dcw2 || !dcw2->loaded())) {
+			std::string model, json, runtime, err;
+			bool okl = deepcw_locate(model, json, runtime);
+			if (okl) {
+				if (!dcw2) dcw2 = new deepcw::engine;
+				okl = dcw2->load(model, json, runtime, err);
+			}
+			if (!okl) {
+				LOG_ERROR("DeepCW (B): %s", err.c_str());
+				if (dcw2) { delete dcw2; dcw2 = 0; }
+				deepcw_ab_on = false;
+			} else dcw2->reset();
+		}
+		bool ab_now = deepcw_ab_on && dcw2 && dcw2->loaded();
+		if (ab_now != ab_was) {
+			ab_was = ab_now;
+			if (ab_now) {
+				static const char m1[] = "\n[A/B test: A = no cut-off, B = cut-off]\n";
+				for (const char *q = m1; *q; q++) put_rx_char(*q, FTextBase::CTRL);
+			} else {
+				REQ(rx_ab_break);
+				static const char m2[] = "\n[A/B test off]\n";
+				for (const char *q = m2; *q; q++) put_rx_char(*q, FTextBase::CTRL);
+			}
+		}
+		if (!ab_now) goto ab_normal;
 		dcw->set_gate_db(0);
 		dcw2->set_delay(1);
 		dcw2->set_noise_scale(1.0);
@@ -1057,7 +1078,7 @@ void cw::deepcw_feed(const double *buf, int len)
 		if (dcw2->get_text(tb) && !tb.empty()) REQ(rx_ab_add, 1, new std::string(tb));
 		return;
 	}
-#endif
+ab_normal:
 	dcw->set_gate_db(progdefaults.CWdeepgate);
 
 	// history ring (30 s of the raw audio) and detection of "the cursor jumped to another signal"
