@@ -4847,8 +4847,8 @@ int default_handler(int event)
 
 	if ((key == FL_F + 4) && Fl::event_alt()) clean_exit(true);
 
-	// Ctrl+T: DeepAI A/B test mode (two rows in the RX window: without / with the weak signal cut-off)
-	if ((key == 't' || key == 'T') && (Fl::event_state() & FL_CTRL) && !Fl::event_alt() && !(Fl::event_state() & FL_SHIFT)) {
+	// Ctrl+Q: DeepAI A/B test mode (two rows in the RX window: without / with the weak signal cut-off)
+	if ((key == 'q' || key == 'Q') && (Fl::event_state() & FL_CTRL) && !Fl::event_alt() && !(Fl::event_state() & FL_SHIFT)) {
 		deepcw_ab_toggle();
 		return 1;
 	}

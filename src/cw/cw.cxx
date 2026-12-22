@@ -28,7 +28,7 @@
 
 #define CW_DEBUG 0
 
-// A/B test mode (Ctrl+T): the RX window shows two rows, A = DeepCW without the weak signal cut-off, B = with the cut-off
+// A/B test mode (Ctrl+Q): the RX window shows two rows, A = DeepCW without the weak signal cut-off, B = with the cut-off
 static volatile bool deepcw_ab_on = false;
 void deepcw_ab_toggle() { deepcw_ab_on = !deepcw_ab_on; }
 #include <config.h>
@@ -1032,7 +1032,7 @@ void cw::deepcw_feed(const double *buf, int len)
 	if (bw > 700) bw = 700;
 	dcw->set_delay(1);			// fixed: 1 s (tested best; the bar counter is now the weak signal cut-off)
 	dcw->set_noise_scale(1.0);	// fixed (tested on weak real and noisy recordings: 1.0 is marginally best)
-	{	// A/B test mode (Ctrl+T): the second decoder is loaded the first time it is needed
+	{	// A/B test mode (Ctrl+Q): the second decoder is loaded the first time it is needed
 		static bool ab_was = false;
 		if (deepcw_ab_on && (!dcw2 || !dcw2->loaded())) {
 			std::string model, json, runtime, err;
@@ -1259,14 +1259,15 @@ int cw::rx_process(const double *buf, int len)
 			char eb[48];
 			if (elok) snprintf(eb, sizeof(eb), "el/gap %.0f dB (%d el, %.0f s)", eld, eln, elw);
 			else snprintf(eb, sizeof(eb), "el/gap ...");
+			char sb[40];
+			if (elok) snprintf(sb, sizeof(sb), "%s / %.0fdB", ok ? autofill::s_text(s500).c_str() : "S-", eld);
+			else snprintf(sb, sizeof(sb), "%s / --", ok ? autofill::s_text(s500).c_str() : "S-");
 			if (ok) {
 				autofill::snr_update(s500);
 				snprintf(b, sizeof(b), "S/N %.0f dB (500 Hz, %.0f s)  |  %s", s500, win, eb);
-				put_Sn(autofill::s_text(s500).c_str());
-			} else {
+			} else
 				snprintf(b, sizeof(b), "S/N ...  (3 s)  |  %s", eb);
-				put_Sn("S-");
-			}
+			put_Sn(sb);
 			put_Status2("DeepAI");
 			put_status(b);
 		}

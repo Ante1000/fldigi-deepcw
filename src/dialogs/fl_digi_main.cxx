@@ -83,7 +83,7 @@ public:
 		if (sw < 1) sw = 1;
 		svu->resize(left, svu->y(), sw, svu->h());
 		// S-unit report at the left end of the signal bar (DeepAI mode)
-		int off = (deep && SnBox && sw > 90) ? 64 : 0;
+		int off = (deep && SnBox && sw > 130) ? 92 : 0;
 		if (SnBox) {
 			SnBox->resize(left, svu->y(), off, svu->h());
 			if (off) SnBox->show(); else SnBox->hide();
@@ -203,12 +203,12 @@ void create_status_group ( int X, int Y, int W, int Hstatus)
 				VuMeter->when(FL_WHEN_RELEASE_ALWAYS);
 				VuMeter->tooltip(_("Left click to toggle Status Bar"));
 
-				SnBox = new Fl_Box(svu->x(), svu->y(), 64, svu->h(), "");
+				SnBox = new Fl_Box(svu->x(), svu->y(), 92, svu->h(), "");
 				SnBox->box(FL_DOWN_BOX);
 				SnBox->color(FL_BACKGROUND2_COLOR);
 				SnBox->labelfont(FL_HELVETICA_BOLD);
 				SnBox->align(FL_ALIGN_CENTER | FL_ALIGN_INSIDE);
-				SnBox->tooltip(_("S-meter report from the DeepAI S/N (500 Hz)"));
+				SnBox->tooltip(_("DeepAI: S report (from the S/N 500 Hz)  /  element S/N (dots and dashes against the gaps, dB)"));
 				SnBox->hide();
 
 				svufill = new Fl_Box(rightof(VuMeter), svu->y(), 2, svu->h(), "");
