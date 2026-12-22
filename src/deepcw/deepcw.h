@@ -39,6 +39,7 @@ public:
 
 	// Noise level multiplier of the input normalisation (0.2..5, default 1 = estimated level).
 	void set_noise_scale(double k);
+	void set_gate_db(double db);		// weak signal cut-off: dB below the strongest recent signal (0 = off)
 
 	// Estimated signal-to-noise ratio (dB) of the band around the cursor (peak vs. gap power, last 6 s).
 	double snr_db() const;

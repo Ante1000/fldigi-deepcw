@@ -948,7 +948,7 @@ void cw::deepcw_diag(const double *buf, int len)
 	if (acc >= 10.0 * samplerate) {
 		acc = 0;
 		LOG_INFO("DeepCW: cursor %.0f Hz, bw %d Hz, delay %d s | %s", frequency,
-			progdefaults.CWdeepbw, progdefaults.CWdeepdelay, dcw->stats().c_str());
+			progdefaults.CWdeepbw, 1, dcw->stats().c_str());
 	}
 
 	if (cap_state == 0) {
@@ -1024,7 +1024,8 @@ void cw::deepcw_feed(const double *buf, int len)
 	double bw = progdefaults.CWdeepbw;
 	if (bw < 25) bw = 25;
 	if (bw > 700) bw = 700;
-	dcw->set_delay(progdefaults.CWdeepdelay);
+	dcw->set_delay(1);			// fixed: 1 s (tested best; the bar counter is now the weak signal cut-off)
+	dcw->set_gate_db(progdefaults.CWdeepgate);
 	dcw->set_noise_scale(1.0);	// fixed (tested on weak real and noisy recordings: 1.0 is marginally best)
 
 	// history ring (30 s of the raw audio) and detection of "the cursor jumped to another signal"

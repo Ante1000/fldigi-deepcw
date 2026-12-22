@@ -618,8 +618,11 @@
               "DeepCW band filter width around the cursor (Hz)",                        \
               150)                                                                      \
         ELEM_(int, CWdeepdelay, "CWDEEPDELAY",                                          \
-              "DeepCW decode delay in seconds (accuracy vs. latency)",                  \
+              "DeepCW decode delay in seconds (fixed at 1, no longer settable)",        \
               1)                                                                        \
+        ELEM_(int, CWdeepgate, "CWDEEPGATE",                                            \
+              "DeepCW weak signal cut-off: dB below the strongest signal (0 = off)",    \
+              0)                                                                        \
         ELEM_(bool, CWuseSOMdecoding, "CWUSESOMDECODING",                               \
               "Self Organizing Map decoding",                                           \
               false)                                                                    \

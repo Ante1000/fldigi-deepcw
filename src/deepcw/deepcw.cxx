@@ -189,7 +189,8 @@ static int reflect_index(int i, int n)
 
 // returns frames*bins row-major spectrogram (normalized); frames set. false if audio too short.
 static bool audio_to_spectrogram(const float *audio, int len, const metadata &m,
-                                 std::vector<float> &out, int &frames, int nb_lo, int nb_hi, int norm_mode, double noise_scale)
+                                 std::vector<float> &out, int &frames, int nb_lo, int nb_hi, int norm_mode, double noise_scale,
+                                 double gate_db = 0.0, double *peak_ref = 0)
 {
 	const int N = m.fft_length, hop = m.hop_length;
 	if (len < N) return false;
@@ -231,6 +232,31 @@ static bool audio_to_spectrogram(const float *audio, int len, const metadata &m,
 		double noise = std::max(noise_scale * (double)inb[inb.size() / 2] / sqrt(2.0 * log(2.0)), 1e-5);
 		float pk = *std::max_element(out.begin(), out.end());
 		noise = std::max(noise, (double)pk * NOISE_LEVEL_MIN_RELATIVE_TO_PEAK);
+		// weak signal cut-off: a frame whose strongest in-band bin is more than gate_db below the strongest signal seen recently
+		// (this window and the last seconds before it) is flattened to the noise level, so weak ghost pulses (echo, a distant
+		// second station on the same tone, receiver noise bursts) are not read as dots. 0 = off.
+		if (gate_db > 0.5) {
+			std::vector<float> fpk((size_t)frames, 0.f);
+			for (int f = 0; f < frames; f++) {
+				float v = 0;
+				for (int b = nb_lo; b <= nb_hi; b++) v = std::max(v, out[(size_t)f * bins + b]);
+				fpk[(size_t)f] = v;
+			}
+			std::vector<float> srt(fpk);
+			size_t qi = srt.size() * 97 / 100;
+			std::nth_element(srt.begin(), srt.begin() + qi, srt.end());
+			double ref = std::max((double)srt[qi], peak_ref ? *peak_ref : 0.0);
+			// the reference is only meaningful when a real signal is present (well above the noise)
+			if (ref > noise * 6.0) {
+				const double thr = ref * pow(10.0, -gate_db / 20.0);
+				const float flat = (float)(noise * 1.2);
+				for (int f = 0; f < frames; f++) {
+					if ((double)fpk[(size_t)f] >= thr) continue;
+					for (int b = 0; b < bins; b++) { float &o = out[(size_t)f * bins + b]; if (o > flat) o = flat; }
+				}
+			}
+			if (peak_ref) *peak_ref = std::max(ref * 0.93, (double)srt[qi]);	// forgets slowly (about 10 s half-life at 1 window per second)
+		}
 		for (size_t i = 0; i < out.size(); i++)
 			out[i] = (float)log1p((double)out[i] / (float)noise);
 		return true;
@@ -583,6 +609,8 @@ struct engine::impl {
 	std::atomic<int> nb_lo, nb_hi;	// pass band (spectrogram bins) used for the noise estimate
 	int norm_mode;
 	std::atomic<double> noise_scale_a;
+	std::atomic<double> gate_db_a;
+	double peak_ref;
 	double noise_scale;
 	int cur_delay;
 	std::atomic<bool> reset_req;
@@ -606,7 +634,7 @@ struct engine::impl {
 		transcript_nonempty(false), generation(0)
 	{
 		st_windows = 0; st_fail = 0; st_chars = 0; st_in_samples = 0;
-		st_ms = 0; st_in_rms = 0; st_band_rms = 0; st_snr_db = 0; st_snr500 = 0; st_snr500_win = 0; snr500_ok = false; snr_reset_req = false; snr500_cnt = 0; nb_lo = -1; nb_hi = -1; noise_scale_a = getenv("DEEPCW_NK") ? atof(getenv("DEEPCW_NK")) : 1.0; noise_scale = 1.0; norm_mode = getenv("DEEPCW_NORM") ? atoi(getenv("DEEPCW_NORM")) : 1; blk_acc = 0; blk_n = 0; delay_req = 0; reset_req = false; cur_delay = 1;
+		st_ms = 0; st_in_rms = 0; st_band_rms = 0; st_snr_db = 0; st_snr500 = 0; st_snr500_win = 0; snr500_ok = false; snr_reset_req = false; snr500_cnt = 0; nb_lo = -1; nb_hi = -1; noise_scale_a = getenv("DEEPCW_NK") ? atof(getenv("DEEPCW_NK")) : 1.0; gate_db_a = getenv("DEEPCW_GATE") ? atof(getenv("DEEPCW_GATE")) : 0.0; peak_ref = 0.0; noise_scale = 1.0; norm_mode = getenv("DEEPCW_NORM") ? atoi(getenv("DEEPCW_NORM")) : 1; blk_acc = 0; blk_n = 0; delay_req = 0; reset_req = false; cur_delay = 1;
 	}
 
 	void reset_locked()
@@ -659,7 +687,7 @@ struct engine::impl {
 		std::vector<float> spec, logits;
 		int frames = 0, T = 0;
 		noise_scale = noise_scale_a;
-		if (!audio_to_spectrogram(win.data(), (int)win.size(), md, spec, frames, nb_lo, nb_hi, norm_mode, noise_scale)) {
+		if (!audio_to_spectrogram(win.data(), (int)win.size(), md, spec, frames, nb_lo, nb_hi, norm_mode, noise_scale, gate_db_a, &peak_ref)) {
 			if (is_final) st->add_window(start_frame, logits, 0, true);
 			return;
 		}
@@ -688,7 +716,7 @@ struct engine::impl {
 			cv.wait(lk, [&] { return stop || final_req || total_samples >= next_end; });
 			if (stop) return;
 			if (int w = delay_req.exchange(0)) st->set_delay_seconds(w);
-			if (reset_req.exchange(false)) { st->reset(); transcript_nonempty = false; }
+			if (reset_req.exchange(false)) { st->reset(); transcript_nonempty = false; peak_ref = 0.0; }
 			unsigned gen = generation;
 			bool is_final_pass = false;
 			long end_sample;
@@ -830,6 +858,7 @@ void engine::set_delay(int seconds)
 	}
 }
 
+void engine::set_gate_db(double db) { p->gate_db_a = db < 0 ? 0 : (db > 40 ? 40 : db); }
 void engine::set_noise_scale(double k) { p->noise_scale_a = k < 0.2 ? 0.2 : (k > 5 ? 5 : k); }
 
 double engine::snr_db() const { return p->st_snr_db; }
