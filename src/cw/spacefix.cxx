@@ -200,6 +200,7 @@ const size_t MAXLEN = 16;
 // Call signs that occur at least twice as whole words in the text being corrected (set by retro()): a glued token is never cut into
 // two different call signs unless one of them is such a confirmed call sign (evidence), see try_split().
 std::set<std::string> g_conf;
+std::set<std::string> g_seen;	// the whole words of the text being corrected (a piece that occurs as a word elsewhere in the text is accepted: RAM)
 bool plain_call(const std::string &p) { return p.size() >= 4 && is_callsign(p) && !is_strong(p) && !is_report(p); }
 
 // Plain English function words and units. A call sign is never built from them: "A 20M", "IN 2 HRS", "TO 2 HRS", "OR 2 SO", "W4 ON",
@@ -746,7 +747,7 @@ bool seg_item(const std::string &p, bool first)
 	return false;
 }
 // the whole text as the fewest known pieces (a lone A or I is allowed at either end); false if impossible
-bool full_seg(const std::string &t, std::vector<std::string> &out)
+bool full_seg(const std::string &t, std::vector<std::string> &out, bool ext = false)
 {
 	const size_t n = t.size();
 	if (n < 3 || n > 16) return false;
@@ -759,7 +760,7 @@ bool full_seg(const std::string &t, std::vector<std::string> &out)
 			const std::string q = t.substr(b, e - b);
 			int w = INF;
 			if (q.size() == 1) { if ((q == "A" || q == "I") && (b == 0 || e == n)) w = 3; }
-			else if (seg_item(q, b == 0)) w = 2;
+			else if (seg_item(q, b == 0) || (ext && ((q.size() >= 2 && is_stop(q)) || (q.size() >= 3 && (names::is_name(q) || (q.size() < n && g_seen.count(q))))))) w = 2;
 			if (w < INF && c[b] + w < c[e]) { c[e] = c[b] + w; pv[e] = (int)b; }
 		}
 	if (c[n] >= INF) return false;
@@ -786,6 +787,22 @@ bool edge_pieces(const std::string &t, std::vector<std::string> &out)
 		if (full_seg(t.substr(0, t.size() - j), sg)) { out.insert(out.end(), sg.begin(), sg.end()); out.push_back(t.substr(t.size() - j)); return true; }
 	}
 	return false;
+}
+// "579OPISRAM" -> 579 OP IS RAM: a report or a CW keyword at the start, then only known words (also short function words and names)
+std::vector<std::string> chain_split(const std::string &t)
+{
+	std::vector<std::string> out, sg;
+	const size_t n = t.size();
+	if (n < 6 || n > 16) return out;
+	bool anchor = false;
+	if (is_report(t.substr(0, 3))) anchor = true;	// only a report: DEFAULT, GENOME ... start with keywords too
+	if (!anchor || !full_seg(t, sg, true) || sg.size() < 2 || sg.size() > 5) return out;
+	bool kw = false;
+	for (size_t i = 0; i < sg.size(); i++) if (is_report(sg[i]) || (is_strong(sg[i]) && sg[i].size() >= 2)) kw = true;
+	if (!kw) return out;
+	// the first piece must be the keyword itself
+	if (!(is_report(sg[0]) || is_strong(sg[0]))) return out;
+	return sg;
 }
 // UR5NNBK -> UR5NN BK, RST599TU -> RST599 TU: "UR" / "RST" + report glued to the next keyword (the report itself stays glued to UR / RST)
 std::vector<std::string> report_split(const std::string &t)
@@ -974,6 +991,8 @@ std::string retro(const std::string &in, const std::string &call)
 	std::map<std::string, int> wc;
 	for (size_t i = 0; i < n; i++) if (tok[i].size() >= 4 && callid::is_call_rx(tok[i]) && call_suffix_ok(tok[i]) && !is_dictword(tok[i])) wc[tok[i]]++;
 	g_conf.clear();
+	g_seen.clear();
+	for (size_t i = 0; i < n; i++) if (tok[i].size() >= 3) g_seen.insert(tok[i]);
 	for (std::map<std::string, int>::const_iterator it = wc.begin(); it != wc.end(); ++it) if (it->second >= 2) g_conf.insert(it->first);
 	if (call.size() >= 4) g_conf.insert(call);
 	std::vector<std::string> out;
@@ -1045,6 +1064,7 @@ std::string retro(const std::string &in, const std::string &call)
 		}
 		std::vector<std::string> parts = report_split(a);
 		if (parts.empty()) parts = try_split(a);
+		if (parts.empty() && !is_known(a)) parts = chain_split(a);
 		if (parts.empty()) parts = dict_split(a);
 		if (parts.empty() && !is_known(a)) parts = repeat_split(a);
 		if (parts.empty() && !is_known(a)) parts = word_split(a);
@@ -1089,5 +1109,6 @@ std::string fix_text(const std::string &in)
 }	// namespace spacefix
 
 #ifdef SPACEFIX_DEBUG
-namespace spacefix { int debug_known(const std::string &t) { return (is_known(t) ? 1 : 0) | (is_strong(t) ? 2 : 0) | (is_dictword(t) ? 4 : 0) | (is_stop(t) ? 8 : 0); } }
+namespace spacefix { std::vector<std::string> debug_chain(const std::string &t) { g_seen.insert("RAM"); return chain_split(t); }
+int debug_known(const std::string &t) { return (is_known(t) ? 1 : 0) | (is_strong(t) ? 2 : 0) | (is_dictword(t) ? 4 : 0) | (is_stop(t) ? 8 : 0); } }
 #endif
