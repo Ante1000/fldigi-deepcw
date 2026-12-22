@@ -622,7 +622,7 @@
               1)                                                                        \
         ELEM_(int, CWdeepgate, "CWDEEPGATE",                                            \
               "DeepCW weak signal cut-off: dB below the strongest signal (0 = off)",    \
-              0)                                                                        \
+              16)                                                                       \
         ELEM_(bool, CWuseSOMdecoding, "CWUSESOMDECODING",                               \
               "Self Organizing Map decoding",                                           \
               false)                                                                    \
