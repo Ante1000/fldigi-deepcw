@@ -827,6 +827,65 @@ std::vector<std::string> repeat_split(const std::string &t)
 	out.insert(out.end(), post.begin(), post.end());
 	return out;
 }
+// keywords that do not occur inside ordinary English words (Q-codes, TNX, XMAS ...): safe to cut out of a garbled word
+bool safe_kw(const std::string &p)
+{
+	static const char *const SAFE[] = { "XMAS", "CUAGN", "QSO", "QRZ", "QTH", "QSL", "QRM", "QRN", "QRP", "QSB", "QSY", "TNX", "TKS", "HPE", 0 };
+	for (const char *const *q = SAFE; *q; q++) if (p == *q) return true;
+	return false;
+}
+// an English word onset made of consonants only (THR, STR, SCH, SHR, SPR, ST, TH ...): the front part of a real word, not garbage
+bool onset_like(const std::string &r)
+{
+	static const char *const ON[] = { "THR", "STR", "SCH", "SHR", "SPR", "SPL", "SCR", "SQU", "TH", "SH", "CH", "WH", "PH", "TR", "PR", "BR", "CR", "DR", "FR", "GR", "FL", "BL", "CL", "GL", "PL", "SL", "SP", "ST", "SK", "SM", "SN", "SW", "TW", "SC", "KN", "WR", 0 };
+	for (const char *const *q = ON; *q; q++) if (r == *q) return true;
+	return false;
+}
+bool garbage_like(const std::string &r)
+{
+	if (r.empty()) return false;
+	bool vowel = false, odd = false;
+	int pairs = 0;
+	for (size_t i = 0; i < r.size(); i++) {
+		if (strchr("AEIOU", r[i]) || (r[i] == 'Y' && r.size() >= 4)) vowel = true;
+		if (i && r[i] == r[i - 1]) {
+			pairs++;
+			if (!strchr("LSTFMNPRDBCGEOZ", r[i])) odd = true;	// VV, KK, HH ...: not an English double letter
+		}
+	}
+	if (r.size() >= 3) return !vowel || odd || pairs >= 2;
+	return !vowel || (pairs && r.size() == 2);	// 1-2 letters: no vowel (TS, HP, T), or EE / VV
+}
+// keyword pieces that may be cut off the end of a garbled word
+bool edge_kw(const std::string &p)
+{
+	if (p.size() >= 3) return is_strong(p) || ham_set().count(p) || is_stop(p);
+	return p == "SK" || p == "TU" || p == "BK" || p == "AR" || p == "KN" || p == "GA" || p == "GE" || p == "GM" || p == "GN" || p == "FB" || p == "OM" || p == "HW" || p == "ES" || p == "UR" || p == "GL";
+}
+std::vector<std::string> edge_split(const std::string &t)
+{
+	std::vector<std::string> out;
+	const size_t n = t.size();
+	if (n < 4 || n > 14) return out;
+	// the longest keyword at the start or the end
+	for (size_t l = std::min<size_t>(5, n - 1); l >= 2; l--) {
+		const std::string head = t.substr(0, l), tail = t.substr(n - l);
+		const size_t rl = n - l;
+		if (l == 2 && n > 5) break;
+		const std::string rt = t.substr(0, rl), rh = t.substr(l);
+		if (edge_kw(tail) && garbage_like(rt) && !onset_like(rt) && !is_dictword(rt) && (l >= 3 ? rl >= 3 : rl <= 2)) { out.push_back(rt); out.push_back(tail); return out; }
+		// after a keyword at the start a short consonant cluster is a normal word ending (TRE+NCH, SHE+LLY, INFO+RMS)
+		if (edge_kw(head) && garbage_like(rh) && !is_dictword(rh) && (l >= 3 ? rl >= 3 : rl <= 2) && (rh.size() <= 2 || strpbrk(rh.c_str(), "AEIOU"))) { out.push_back(head); out.push_back(rh); return out; }
+	}
+	// two known words with a CW keyword among them: SHORTQSO -> SHORT QSO
+	std::vector<std::string> sg;
+	if (n >= 6 && full_seg(t, sg) && sg.size() == 2) {
+		bool kw = false, shortp = false;
+		for (size_t i = 0; i < 2; i++) { if (safe_kw(sg[i])) kw = true; if (sg[i].size() < 3) shortp = true; }
+		if (kw && !shortp) return sg;
+	}
+	return out;
+}
 // one unknown glued token cut at a known word: BYTOGEXAGN -> BYTOGEX AGN, CQCZCQ8LN -> CQ CZCQ8LN, NXMASEHAPWJPEW -> N XMAS EHAPWJPEW,
 // AHERE -> A HERE, DELTALOOP -> DELTA LOOP
 std::vector<std::string> word_split(const std::string &t)
@@ -845,6 +904,12 @@ std::vector<std::string> word_split(const std::string &t)
 		const size_t l = strlen(*q);
 		if (n >= l + 3 && t.compare(n - l, l, *q) == 0 && !is_dictword(t.substr(0, n - l))) { out.push_back(t.substr(0, n - l)); out.push_back(*q); return out; }
 	}
+	// a known keyword at one end, garbage at the other: EEVVEFOR -> EEVVE FOR, HPYNEW -> HPY NEW, TUEE -> TU EE, SKTS -> SK TS.
+	// The rest must look like garbage (no vowel, or a doubled letter, or 2 letters without a vowel): HUSBAND, STRAND, TUNE, SKIP stay.
+	{
+		std::vector<std::string> ep = edge_split(t);
+		if (!ep.empty()) return ep;
+	}
 	// two ham words glued together: DELTALOOP
 	{
 		for (size_t c = 4; c + 4 <= n; c++) {
@@ -855,14 +920,15 @@ std::vector<std::string> word_split(const std::string &t)
 	// a lone A / I in front of a word: AHERE -> A HERE
 	if ((t[0] == 'A' || t[0] == 'I') && n >= 5 && n <= 9) {
 		const std::string r = t.substr(1);
-		if (r.size() >= 4 && (ham_set().count(r) || is_strong(r) || word_set().count(r))) { out.push_back(t.substr(0, 1)); out.push_back(r); return out; }
+		if (r == "HERE" || r == "HAPPY" || r == "YEAR") { out.push_back(t.substr(0, 1)); out.push_back(r); return out; }
 	}
-	// a ham word of 4+ letters inside a long garbled token (10+ letters)
+	// a keyword that does not occur inside ordinary English words (Q-codes, TNX, AGN, XMAS ...) in a long garbled token (10+ letters):
+	// NXMASEHAPWJPEW -> N XMAS EHAPWJPEW. (Words like SIGN, TEST, CARE inside SIGNIFICANT, PROTESTERS, HEALTHCARE are not cut.)
 	if (n >= 10) {
-		for (size_t l = 8; l >= 4; l--)
+		for (size_t l = 5; l >= 3; l--)
 			for (size_t b = 0; b + l <= n; b++) {
 				const std::string p = t.substr(b, l);
-				if (!(ham_set().count(p) || is_strong(p)) || is_suffix_part(p)) continue;
+				if (!safe_kw(p)) continue;
 				if (b) out.push_back(t.substr(0, b));
 				out.push_back(p);
 				if (b + l < n) out.push_back(t.substr(b + l));
@@ -982,6 +1048,7 @@ std::string retro(const std::string &in, const std::string &call)
 		if (parts.empty()) parts = dict_split(a);
 		if (parts.empty() && !is_known(a)) parts = repeat_split(a);
 		if (parts.empty() && !is_known(a)) parts = word_split(a);
+		if (parts.empty() && !is_known(a) && all_alpha(a)) parts = edge_split(a);
 		if (!parts.empty()) { out.insert(out.end(), parts.begin(), parts.end()); changed++; continue; }
 		out.push_back(a);
 	}
