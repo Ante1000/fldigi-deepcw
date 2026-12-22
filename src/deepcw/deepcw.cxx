@@ -390,9 +390,10 @@ public:
 	// Text is committed once it is 'sec' seconds old (1..4): longer = fewer word-space errors, more delay.
 	void set_delay_seconds(int sec)
 	{
-		sec = std::max(1, std::min(5, sec));	// >5 s: the stitching window (delay + context) would not fit the 12 s model window
+		sec = std::max(1, std::min(6, sec));
 		freeze_guard_frames = (int)floor(sec * m.sample_rate / (double)hop + 0.5);
-		left_context_frames = (int)floor((sec + 2) * m.sample_rate / (double)hop + 0.5);
+		// the delay plus the left context must fit the 12 s model window (6 s delay: 6 s context)
+		left_context_frames = (int)floor(std::min((double)sec + 2.0, MAX_SEGMENT_SECONDS - sec) * m.sample_rate / (double)hop + 0.5);
 	}
 	int hop_length() const { return hop; }
 	int max_seg_samples() const { return max_segment_samples; }
@@ -921,7 +922,7 @@ bool engine::load(const std::string &model_path, const std::string &json_path,
 void engine::set_delay(int seconds)
 {
 	if (!p->is_loaded) return;
-	seconds = std::max(1, std::min(5, seconds));
+	seconds = std::max(1, std::min(6, seconds));
 	if (p->cur_delay != seconds) {
 		p->cur_delay = seconds;
 		p->delay_req = seconds;
@@ -930,7 +931,7 @@ void engine::set_delay(int seconds)
 }
 
 void engine::set_gate_db(double db) { p->gate_db_a = db < 0 ? 0 : (db > 40 ? 40 : db); }
-void engine::set_noise_scale(double k) { p->noise_scale_a = k < 0.2 ? 0.2 : (k > 5 ? 5 : k); }
+void engine::set_noise_scale(double k) { p->noise_scale_a = k < 0.2 ? 0.2 : (k > 6 ? 6 : k); }
 
 double engine::snr_db() const { return p->st_snr_db; }
 

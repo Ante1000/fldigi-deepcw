@@ -28,7 +28,7 @@
 
 #define CW_DEBUG 0
 
-// A/B test mode (Ctrl+Q): the RX window shows two rows, A = DeepCW without the weak signal cut-off, B = with the cut-off
+// A/B test mode (Ctrl+Q): the RX window shows two rows, A = DeepCW with the default settings (noise 1.0, delay 1 s), B = with the noise level / delay of the bottom bar
 static volatile bool deepcw_ab_on = false;
 void deepcw_ab_toggle() { deepcw_ab_on = !deepcw_ab_on; }
 #include <config.h>
@@ -954,7 +954,7 @@ void cw::deepcw_diag(const double *buf, int len)
 	if (acc >= 10.0 * samplerate) {
 		acc = 0;
 		LOG_INFO("DeepCW: cursor %.0f Hz, bw %d Hz, delay %d s | %s", frequency,
-			progdefaults.CWdeepbw, 1, dcw->stats().c_str());
+			progdefaults.CWdeepbw, progdefaults.CWdeepdelays, dcw->stats().c_str());
 	}
 
 	if (cap_state == 0) {
@@ -1030,8 +1030,13 @@ void cw::deepcw_feed(const double *buf, int len)
 	double bw = progdefaults.CWdeepbw;
 	if (bw < 25) bw = 25;
 	if (bw > 700) bw = 700;
-	dcw->set_delay(1);			// fixed: 1 s (tested best; the bar counter is now the weak signal cut-off)
-	dcw->set_noise_scale(1.0);	// fixed (tested on weak real and noisy recordings: 1.0 is marginally best)
+	// settings of the bottom bar: noise level multiplier (0.5 ... 6) and decode delay (1 ... 6 s); the weak signal cut-off is not used
+	double nk = progdefaults.CWdeepnoisek;
+	if (nk < 0.5) nk = 0.5;
+	if (nk > 6.0) nk = 6.0;
+	int dl = progdefaults.CWdeepdelays;
+	if (dl < 1) dl = 1;
+	if (dl > 6) dl = 6;
 	{	// A/B test mode (Ctrl+Q): the second decoder is loaded the first time it is needed
 		static bool ab_was = false;
 		if (deepcw_ab_on && (!dcw2 || !dcw2->loaded())) {
@@ -1051,7 +1056,7 @@ void cw::deepcw_feed(const double *buf, int len)
 		if (ab_now != ab_was) {
 			ab_was = ab_now;
 			if (ab_now) {
-				static const char m1[] = "\n[A/B test: A = no cut-off, B = cut-off]\n";
+				static const char m1[] = "\n[A/B test: A = noise 1.0 / delay 1 s, B = the bar settings]\n";
 				for (const char *q = m1; *q; q++) put_rx_char(*q, FTextBase::CTRL);
 			} else {
 				REQ(rx_ab_break);
@@ -1061,9 +1066,11 @@ void cw::deepcw_feed(const double *buf, int len)
 		}
 		if (!ab_now) goto ab_normal;
 		dcw->set_gate_db(0);
-		dcw2->set_delay(1);
-		dcw2->set_noise_scale(1.0);
-		dcw2->set_gate_db(progdefaults.CWdeepgate);
+		dcw->set_delay(1);
+		dcw->set_noise_scale(1.0);
+		dcw2->set_gate_db(0);
+		dcw2->set_delay(dl);
+		dcw2->set_noise_scale(nk);
 		autofill::take_history_request();	// the history decoding is not available in the A/B test
 		double bwx = bw;
 		static double mkab = -1e9;
@@ -1079,7 +1086,9 @@ void cw::deepcw_feed(const double *buf, int len)
 		return;
 	}
 ab_normal:
-	dcw->set_gate_db(progdefaults.CWdeepgate);
+	dcw->set_gate_db(0);
+	dcw->set_delay(dl);
+	dcw->set_noise_scale(nk);
 
 	// history ring (30 s of the raw audio) and detection of "the cursor jumped to another signal"
 	double hs = progdefaults.CWdeephist;

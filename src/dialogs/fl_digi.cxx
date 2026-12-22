@@ -376,14 +376,14 @@ Fl_Light_Button		*btnSQL = (Fl_Light_Button *)0;
 Fl_Light_Button		*btnPSQL = (Fl_Light_Button *)0;
 // DeepCW controls (bottom bar, shown in place of AFC/SQL/PSQL while the DeepCW decoder is active)
 static Fl_Counter2	*cntDeepBW = (Fl_Counter2 *)0;
-static Fl_Counter2	*cntDeepGate = (Fl_Counter2 *)0;
+static Fl_Counter2	*cntDeepNoise = (Fl_Counter2 *)0;
 static bool		deepcw_bar_on = false;
 Fl_Check_Button		*btnMVAutoSql = (Fl_Check_Button *)0;
 #define DEEPCW_BUILD_SUFFIX ".03"
 static void deepcw_layout();
 static void deepcw_call4_sync();
 static void cb_cntDeepBW(Fl_Widget *w, void *);
-static void cb_cntDeepGate(Fl_Widget *w, void *);
+static void cb_cntDeepNoise(Fl_Widget *w, void *);
 Fl_Box				*corner_box = (Fl_Box *)0;
 
 vumeter				*VuMeter = (vumeter *)0;
@@ -9487,10 +9487,50 @@ static void cb_cntDeepBW(Fl_Widget *w, void *)
 	if (wf) wf->Bandwidth((int)progdefaults.CWdeepbw);	// the cursor frame shows the DeepAI band
 }
 
-static void cb_cntDeepGate(Fl_Widget *w, void *)
+static void cb_cntDeepNoise(Fl_Widget *w, void *)
 {
-	progdefaults.CWdeepgate = (int)((Fl_Counter2 *)w)->value();
+	double v = ((Fl_Counter2 *)w)->value();
+	v = floor(v * 2.0 + 0.5) / 2.0;
+	if (v < 0.5) v = 0.5;
+	if (v > 6.0) v = 6.0;
+	progdefaults.CWdeepnoisek = v;
 	progdefaults.changed = true;
+}
+
+// the transmit WPM counter of the bar is temporarily used for the DeepAI decode delay (1 ... 6 s)
+static void cb_deep_delay(Fl_Widget *w, void *)
+{
+	Fl_Counter2 *c = (Fl_Counter2 *)w;
+	int v = (int)floor(c->value() + 0.5);
+	if (v < 1) v = 1;
+	if (v > 6) v = 6;
+	c->value(v);
+	progdefaults.CWdeepdelays = v;
+	progdefaults.changed = true;
+}
+
+static void deepcw_wpm_as_delay(bool on)
+{
+	if (!cntCW_WPM) return;
+	if (on) {
+		cntCW_WPM->callback(cb_deep_delay);
+		cntCW_WPM->unit("s");
+		cntCW_WPM->minimum(1);
+		cntCW_WPM->maximum(6);
+		cntCW_WPM->step(1);
+		cntCW_WPM->lstep(1);
+		cntCW_WPM->value(progdefaults.CWdeepdelays);
+		cntCW_WPM->tooltip(_("DeepAI: decode delay in seconds (1 ... 6).\nLonger = fewer word-space errors, text appears later.\n(temporarily replaces the transmit WPM counter)"));
+	} else {
+		cntCW_WPM->callback(cb_cntCW_WPM);
+		cntCW_WPM->unit("WPM");
+		cntCW_WPM->minimum(progdefaults.CWlowerlimit);
+		cntCW_WPM->maximum(progdefaults.CWupperlimit);
+		cntCW_WPM->step(1);
+		cntCW_WPM->value(progdefaults.CWspeed);
+		cntCW_WPM->tooltip(_("CW transmit WPM"));
+	}
+	cntCW_WPM->redraw();
 }
 
 // Creates the two DeepAI bottom-bar controls; called from create_status_group() while status_group is open.
@@ -9517,31 +9557,31 @@ void deepcw_create_bar(int xb, int wb, int xd, int wd, int Y, int H)
 		status_group->remove(cntDeepBW);
 		status_group_A->add(cntDeepBW);
 
-		cntDeepGate = new Fl_Counter2(Status2->x() + DW, Status2->y(), DW, Status2->h(), "");
-		cntDeepGate->type(1);
-		cntDeepGate->arrowpx(AR);
-		cntDeepGate->unit("dB");
-		cntDeepGate->minimum(0);
-		cntDeepGate->maximum(30);
-		cntDeepGate->step(1);
-		cntDeepGate->lstep(5);
-		cntDeepGate->value(progdefaults.CWdeepgate);
-		cntDeepGate->callback(cb_cntDeepGate);
-		cntDeepGate->tooltip(_("DeepAI: weak signal cut-off.\nElements more than this many dB weaker than the strongest signal on the same tone are treated as noise\n(echoes, a distant station on the same tone). 0 = off.\nToo low cuts real dots; try 10 ... 20 dB"));
-		cntDeepGate->hide();
-		status_group->remove(cntDeepGate);
-		status_group_A->add(cntDeepGate);
+		cntDeepNoise = new Fl_Counter2(Status2->x() + DW, Status2->y(), DW, Status2->h(), "");
+		cntDeepNoise->type(1);
+		cntDeepNoise->arrowpx(AR);
+		cntDeepNoise->unit("x");
+		cntDeepNoise->minimum(0.5);
+		cntDeepNoise->maximum(6.0);
+		cntDeepNoise->step(0.5);
+		cntDeepNoise->lstep(0.5);
+		cntDeepNoise->value(progdefaults.CWdeepnoisek);
+		cntDeepNoise->callback(cb_cntDeepNoise);
+		cntDeepNoise->tooltip(_("DeepAI: noise level multiplier of the input normalisation (0.5 ... 6).\nHigher = the decoder treats more of the signal as noise (fewer false dots, weak elements may be lost)"));
+		cntDeepNoise->hide();
+		status_group->remove(cntDeepNoise);
+		status_group_A->add(cntDeepNoise);
 	}
 }
 
 static void deepcw_layout()
 {
-	if (!cntDeepGate || !cntDeepBW || !Status2) return;
+	if (!cntDeepNoise || !cntDeepBW || !Status2) return;
 	const int DW = bwCounter;
 	// the counters take the place of Status2; the call input (inpCall4, shown there when the logging frame is hidden) is hidden in DeepAI mode
 	const int X0 = Status2->x();
 	cntDeepBW->resize(X0, Status2->y(), DW, Status2->h());
-	cntDeepGate->resize(X0 + DW, Status2->y(), DW, Status2->h());
+	cntDeepNoise->resize(X0 + DW, Status2->y(), DW, Status2->h());
 }
 
 // called whenever the call input appears / disappears (UI_select) while the DeepAI bar is shown
@@ -9610,17 +9650,18 @@ static void deepcw_ui_set_mode(trx_mode id)
 	// bottom bar: DeepCW controls take the place of AFC / SQL / PSQL
 	deepcw_bar_on = on;
 	if (wf && id == MODE_CW) wf->Bandwidth(on ? (int)progdefaults.CWdeepbw : (int)progdefaults.CWbandwidth);
-	if (cntDeepBW && cntDeepGate && btnAFC && btnSQL && btnPSQL) {
+	deepcw_wpm_as_delay(on);
+	if (cntDeepBW && cntDeepNoise && btnAFC && btnSQL && btnPSQL) {
 		deepcw_layout();
 		if (on) {
 			btnAFC->hide(); btnSQL->hide(); btnPSQL->hide();
 			cntDeepBW->value(progdefaults.CWdeepbw);
-			cntDeepGate->value(progdefaults.CWdeepgate);
-			cntDeepBW->show(); cntDeepGate->show();
+			cntDeepNoise->value(progdefaults.CWdeepnoisek);
+			cntDeepBW->show(); cntDeepNoise->show();
 			Status2->hide();
 			if (inpCall4) inpCall4->hide();
 		} else {
-			cntDeepBW->hide(); cntDeepGate->hide();
+			cntDeepBW->hide(); cntDeepNoise->hide();
 			if (progStatus.NO_RIGLOG && inpCall4) { inpCall4->show(); Status2->hide(); }
 			else Status2->show();
 			btnAFC->show();
