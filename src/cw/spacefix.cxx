@@ -14,6 +14,37 @@
 #include <vector>
 #include <cstring>
 
+// tunables of the word splitter / joiner (fixed values in the program; SF_EXPERIMENT builds read them from the environment for tests)
+#ifdef SF_EXPERIMENT
+#include <cstdlib>
+static int ds_cfg(const char *n, int d) { const char *v = getenv(n); return v ? atoi(v) : d; }
+#define DS_MINPART ds_cfg("DS_MINPART", 3)
+#define DS_MAXPARTS ds_cfg("DS_MAXPARTS", 2)
+#define DS_MINLEN ds_cfg("DS_MINLEN", 7)
+#define DS_STOP ds_cfg("DS_STOP", 1)
+#define DS_NAMES ds_cfg("DS_NAMES", 1)
+#define DS_ON ds_cfg("DS_ON", 1)
+#define WJ_ON ds_cfg("WJ_ON", 1)
+#define DS_SHORT ds_cfg("DS_SHORT", 4)
+#define DS_TWO ds_cfg("DS_TWO", 1)
+#define DS_FUNC ds_cfg("DS_FUNC", 0)
+#else
+// Splitting a glued unknown word into dictionary words (DS_ON) is built but switched off: on 22 000 common English words that are
+// not in the dictionary it splits 0.9% of them (UP DATED, OUT COME, BE LOVED ...), and it repairs only a few percent more glued
+// word boundaries than the abbreviation rules do. Joining fragments of one word (WJ_ON: ANTEN NA, WORK ED) is on: it repairs about
+// two thirds of the words split inside and added no wrong change on the test texts.
+#define DS_MINPART 3
+#define DS_MAXPARTS 2
+#define DS_MINLEN 7
+#define DS_STOP 1
+#define DS_NAMES 1
+#define DS_ON 0
+#define WJ_ON 1
+#define DS_SHORT 4
+#define DS_TWO 1
+#define DS_FUNC 1
+#endif
+
 namespace spacefix {
 
 namespace {
@@ -126,7 +157,38 @@ bool is_report(const std::string &s)
 	return s[0] >= '1' && s[0] <= '5' && ((s[1] >= '1' && s[1] <= '9') || s[1] == 'N') && ((s[2] >= '1' && s[2] <= '9') || s[2] == 'N');
 }
 bool is_strong(const std::string &s) { return strong_set().count(s) != 0; }
-bool is_dictword(const std::string &s) { return is_strong(s) || word_set().count(s) != 0 || s == "K" || s == "R" || s == "N" || names::is_name(s); }
+// regular inflection of a dictionary word (the dictionaries list base forms only): plural / 3rd person -S, -ES, -IES; -ED / -D / -IED;
+// -ING; -ER / -ERS (comparatives, agent nouns). Spelling changes handled: lost E (USING, CLOSED), doubled consonant (RUNNING), Y -> I (TRIED).
+// The base form must be a dictionary word or an abbreviation of the lists of this file (4+ letters before -S/-ES).
+bool in_base(const std::string &b) { return word_set().count(b) != 0 || strong_set().count(b) != 0; }
+bool is_inflected(const std::string &w)
+{
+	const size_t n = w.size();
+	if (n < 5 || n > 14) return false;
+	for (size_t i = 0; i < n; i++) if (!is_alpha(w[i])) return false;
+	if (w[n-1] == 'S' && w[n-2] != 'S') {
+		if (n >= 7 && w.compare(n - 3, 3, "IES") == 0 && w.size() - 3 + 1 >= 4 && in_base(w.substr(0, n - 3) + "Y")) return true;
+		if (w.compare(n - 2, 2, "ES") == 0 && n - 2 >= 4 && in_base(w.substr(0, n - 2))) return true;
+		if (n - 1 >= 4 && in_base(w.substr(0, n - 1))) return true;
+	}
+	static const char *const suf[] = { "ING", "ERS", "ED", "ER", 0 };
+	for (const char *const *q = suf; *q; q++) {
+		const size_t l = strlen(*q);
+		if (n < l + 2 || w.compare(n - l, l, *q) != 0) continue;		// 2-letter base: GOING; 3-letter by lost E: USING
+		const std::string b = w.substr(0, n - l);
+		if ((b.size() >= 3 || b == "GO") && in_base(b)) return true;
+		if (b.size() >= 2 && in_base(b + "E")) return true;
+		if (b[b.size()-1] == b[b.size()-2] && in_base(b.substr(0, b.size() - 1))) return true;			// RUNNING
+		if (b[b.size()-1] == 'I' && in_base(b.substr(0, b.size() - 1) + "Y")) return true;			// TRIED
+	}
+	return false;
+}
+// the ending of an inflected form: never split off ("ANTENNA S", "WORK ED", "SEND ING", "WEAK ER")
+bool is_suffix_part(const std::string &s)
+{
+	return s == "S" || s == "ES" || s == "D" || s == "ED" || s == "R" || s == "ER" || s == "ERS" || s == "ING" || s == "INGS" || s == "LY";
+}
+bool is_dictword(const std::string &s) { return is_strong(s) || word_set().count(s) != 0 || s == "K" || s == "R" || s == "N" || names::is_name(s) || is_inflected(s); }
 // token that needs no correction
 bool is_known(const std::string &s) { return is_dictword(s) || is_report(s) || is_callsign(s); }
 // token accepted as a part of a split
@@ -184,6 +246,13 @@ bool try_join(std::string &p0, const std::string &p1)
 	}
 	std::string j = p0 + p1;
 	if (is_report(j) && p0.size() == 1 && is_digit(p0[0])) { p0 = j; return true; }
+	// fragments of an ordinary word: ANTEN + NA, WORK + ED, SEND + ING (at least one piece is no word, the whole is a dictionary word
+	// or an inflected form; two real words are never joined)
+	if (WJ_ON && j.size() >= 5 && p0.size() >= 2 && p1.size() >= 2) {
+		bool alpha = true;
+		for (size_t i = 0; i < j.size(); i++) if (!is_alpha(j[i])) alpha = false;
+		if (alpha && !((is_known(p0) || is_stop(p0)) && (is_known(p1) || is_stop(p1))) && !is_suffix_part(p0) && is_dictword(j) && !names::is_name(j)) { p0 = j; return true; }
+	}
 	if (p0.size() > 4 || p1.size() > 5) return false;
 	if (is_known(p0)) return false;
 	if (is_known(p1)) {
@@ -247,6 +316,7 @@ std::vector<std::string> try_split(const std::string &t0)
 	for (size_t e = 2; e <= n; e++)
 		for (size_t b = 0; b + 2 <= e; b++) {
 			if (cnt[b] >= 1000) continue;
+			if (b > 0 && is_suffix_part(t.substr(b, e - b))) continue;	// TUES is not TU + ES, WORKED is not WORK + ED
 			if (is_item(t.substr(b, e - b)) && cnt[b] + 1 < cnt[e]) { cnt[e] = cnt[b] + 1; prev[e] = (int)b; }
 		}
 	if (cnt[n] >= 2 && cnt[n] < 1000) {
@@ -271,6 +341,56 @@ std::vector<std::string> try_split(const std::string &t0)
 			return parts;
 		}
 	}
+	return out;
+}
+
+// ---- glued ordinary words: "WORKEDFB" is handled above, "SUNNYAND" -> "SUNNY AND" here -------------------------------------------
+// An unknown plain word is split when it is built from known words in exactly one way. Every part is a dictionary word (an
+// abbreviation, a word of the English list, a name, an inflected form, an English function word); the ending of an inflected form
+// is never split off (ANTENNA S, WORK ED, SEND ING, WEAK ER).
+
+bool ds_part_ok(const std::string &p, bool first)
+{
+	if (is_suffix_part(p)) return false;
+	// a short part (up to 3 letters) must be an English function word: abbreviations like ANT, ITS or DE would cut real words
+	// (ASSIST ANT, DE SERVES)
+	if (p.size() <= 3) return p.size() >= 2 && (p.size() >= 3 || (DS_TWO && first)) && DS_STOP && is_stop(p);
+	if (!DS_NAMES && names::is_name(p)) return false;
+	return is_dictword(p);
+}
+void ds_enum(const std::string &t, size_t from, std::vector<std::string> &cur, std::vector<std::vector<std::string> > &res, int maxparts)
+{
+	if (res.size() > 1) return;
+	if (from == t.size()) { if (cur.size() >= 2) res.push_back(cur); return; }
+	if ((int)cur.size() >= maxparts) return;
+	for (size_t e = from + 2; e <= t.size(); e++) {
+		std::string p = t.substr(from, e - from);
+		if (!ds_part_ok(p, cur.empty())) continue;
+		cur.push_back(p);
+		ds_enum(t, e, cur, res, maxparts);
+		cur.pop_back();
+	}
+}
+std::vector<std::string> dict_split(const std::string &t)
+{
+	std::vector<std::string> out;
+	if (!DS_ON || t.size() < (size_t)DS_MINLEN || t.size() > MAXLEN) return out;
+	for (size_t i = 0; i < t.size(); i++) if (!is_alpha(t[i])) return out;
+	if (is_known(t) || is_stop(t)) return out;
+	std::vector<std::vector<std::string> > res;
+	std::vector<std::string> cur;
+	ds_enum(t, 0, cur, res, DS_MAXPARTS);
+	if (res.size() != 1) return out;
+	// two long words are most likely a real compound (MICROCONTROLLERS, SUNSHINE): one part must be short (a function word, an abbreviation)
+	size_t mn = 99;
+	for (size_t i = 0; i < res[0].size(); i++) mn = std::min(mn, res[0][i].size());
+	if (DS_SHORT > 0 && mn > (size_t)DS_SHORT) return out;
+	if (DS_FUNC) {
+		bool fn = false;
+		for (size_t i = 0; i < res[0].size(); i++) if (is_stop(res[0][i]) || is_strong(res[0][i])) fn = true;
+		if (!fn) return out;
+	}
+	out = res[0];
 	return out;
 }
 
@@ -648,6 +768,7 @@ std::string retro(const std::string &in, const std::string &call)
 			if (used) { out.push_back(j); i += used; changed++; continue; }
 		}
 		std::vector<std::string> parts = try_split(a);
+		if (parts.empty()) parts = dict_split(a);
 		if (!parts.empty()) { out.insert(out.end(), parts.begin(), parts.end()); changed++; continue; }
 		out.push_back(a);
 	}
