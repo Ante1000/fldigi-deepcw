@@ -473,7 +473,7 @@ void FTextBase::reset_styles(int set)
 	set_style(FSQ_TX, FL_HELVETICA, FL_NORMAL_SIZE, FL_RED, set);
 	set_style(FSQ_DIR, FL_HELVETICA, FL_NORMAL_SIZE, FL_BLUE, set);
 	set_style(FSQ_UND, FL_HELVETICA, FL_NORMAL_SIZE, FL_DARK_GREEN, set);
-	set_style(CALLSIGN, FL_HELVETICA_BOLD, FL_NORMAL_SIZE, fl_rgb_color(0, 0, 128), set);	// call signs: dark blue, bold
+	set_style(CALLSIGN, FL_HELVETICA_BOLD, FL_NORMAL_SIZE, fl_rgb_color(20, 70, 235), set);	// call signs: dark (but clearly blue) bold; (0,0,128) looked black
 
 }
 

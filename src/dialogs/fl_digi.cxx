@@ -9504,7 +9504,7 @@ void deepcw_create_bar(int xb, int wb, int xd, int wd, int Y, int H)
 		cntDeepBW->lstep(25);
 		cntDeepBW->value(progdefaults.CWdeepbw);
 		cntDeepBW->callback(cb_cntDeepBW);
-		cntDeepBW->tooltip(_("DeepAI: band filter width around the cursor (Hz).\nNarrower = rejects neighbouring stations, wider = tolerates a mis-placed cursor"));
+		cntDeepBW->tooltip(_("Optimal bandwidth: 150-200Hz\nNarrower = rejects neighbouring stations, wider = tolerates a mis-placed cursor"));
 		cntDeepBW->hide();
 		status_group->remove(cntDeepBW);
 		status_group_A->add(cntDeepBW);
@@ -9597,6 +9597,13 @@ static void deepcw_ui_set_mode(trx_mode id)
 		Fl_Widget *wg = WARNstatus->parent()->parent();
 		wg->position(wg->x() + d, wg->y());
 	}
+	// the transmit WPM counter shows "TX: 25 WPM" in DeepAI mode: 15 px wider, the group on its right gives up the same space
+	if (cntCW_WPM && status_group_A && cntCW_WPM->w() == (on ? bwCounter : bwCounter + 15)) {
+		const int d = on ? 15 : -15;
+		cntCW_WPM->size(cntCW_WPM->w() + d, cntCW_WPM->h());
+		status_group_A->resize(status_group_A->x() + d, status_group_A->y(), status_group_A->w() - d, status_group_A->h());
+	}
+	if (cntCW_WPM) { cntCW_WPM->prefix(on ? "TX:" : ""); cntCW_WPM->redraw(); }
 	status_group_A_left(on ? bwCounter : 112);
 	if (id == MODE_CW && cws_group && status_group_A) {
 		if (progdefaults.show_CW_controls && !on) { status_group_A->hide(); cws_group->show(); }

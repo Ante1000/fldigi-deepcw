@@ -93,6 +93,7 @@ class FL_EXPORT My_Counter : public Fl_Valuator {
   double lstep_;
   int arrow_px_;
   char unit_[12];
+  char prefix_[12];	// text in front of the value (e.g. "TX:")
   uchar mouseobj;
   static void repeat_callback(void *);
   int calc_mouseobj();
@@ -118,6 +119,7 @@ public:
 
   /** Fixed width (pixels) of the arrow buttons of a simple (single arrow) counter; 0 = 20% of the width. */
   void arrowpx(int a) {arrow_px_ = a;}
+  void prefix(const char *u) {strncpy(prefix_, u ? u : "", sizeof(prefix_) - 1); prefix_[sizeof(prefix_) - 1] = 0;}
   void unit(const char *u) {strncpy(unit_, u ? u : "", sizeof(unit_) - 1); unit_[sizeof(unit_) - 1] = 0;}
 
   /**

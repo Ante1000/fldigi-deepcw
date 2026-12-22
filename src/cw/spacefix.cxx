@@ -56,7 +56,7 @@ const char *const STRONG[] = {
 	"RST", "UR", "OP", "NAME", "AGN", "HW", "HPE", "CUAGN", "CUL", "GL", "GM", "GA", "GE", "GN", "KN", "BK", "SK", "ES",
 	"FB", "VY", "73", "88", "CPY", "HR", "RIG", "ANT", "PWR", "WX", "TEMP", "5NN", "OM", "YL", "XYL", "DX", "QRL", "QRS",
 	"QRQ", "QRT", "QRX", "QRV", "QRU", "QSX", "QSO", "RPT", "FM", "FER", "WID", "WKD", "WKG", "SRI", "HI", "HVY",
-	"DSW", "599", "589", "579", "569",
+	"DSW", "599", "589", "579", "569", "BT",
 	"QRG", "QRK", "QRO", "QSA", "QSK", "QSP", "QST", "QTC", "QTR", 0
 };
 // other abbreviations from the CW list: known words, but not split off other words
@@ -70,7 +70,7 @@ const char *const WORDS[] = {
 	// -- more abbreviations
 	"BCL", "CS", "CLG", "SVC", "SINE", "GD", "CU",
 	"MTR", "MTRS", "FT", "DB", "KHZ", "MHZ", "KW", "WATTS", "VOLTS", "AMPS", "DEG",
-	"SER", "EXCH", "ZN", "ZONE", "WPM", "HIHI",
+	"SER", "EXCH", "ZN", "ZONE", "WPM", "HIHI", "XMAS", "HERE",
 	// -- transceivers and makers (multi-word names are listed word by word: HY GAIN, FORCE 12, OM POWER, RM ITALY, HI MOUND)
 	"YAESU", "ICOM", "KENWOOD", "ELECRAFT", "FLEX", "HERMES", "ANAN", "FLEXRADIO", "APACHE", "XIEGU", "BITX", "USDX", "QCX", "QMX",
 	"M0NKA", "ELAD", "TENTEC",
@@ -196,6 +196,11 @@ bool is_part(const std::string &s) { return s.size() >= 2 && (is_strong(s) || is
 
 // ---- rules ---------------------------------------------------------------------------------------------------
 const size_t MAXLEN = 16;
+
+// Call signs that occur at least twice as whole words in the text being corrected (set by retro()): a glued token is never cut into
+// two different call signs unless one of them is such a confirmed call sign (evidence), see try_split().
+std::set<std::string> g_conf;
+bool plain_call(const std::string &p) { return p.size() >= 4 && is_callsign(p) && !is_strong(p) && !is_report(p); }
 
 // Plain English function words and units. A call sign is never built from them: "A 20M", "IN 2 HRS", "TO 2 HRS", "OR 2 SO", "W4 ON",
 // "S7 DUE" and "SP9 AREA" are text, not call signs (found by testing the correction on a plain English QSO text).
@@ -334,6 +339,10 @@ std::vector<std::string> try_split(const std::string &t0)
 		// normal CW gluing stays: VY73, TNX73, FB73 (the first part is not TU), RST599, UR599
 		if (parts.size() == 2 && (parts[1] == "73" || parts[1] == "88") && parts[0] != "TU") delim = false;
 		if (parts.size() == 2 && (parts[0] == "RST" || parts[0] == "UR") && is_report(parts[1])) delim = false;
+		// two different plain call signs side by side (SZ8H + Z8EYP) are most likely one garbled word, not two stations: cut only when
+		// the two are identical (DL8EDL8E) or one of them is a confirmed call sign
+		for (size_t i = 0; i + 1 < parts.size(); i++)
+			if (plain_call(parts[i]) && plain_call(parts[i + 1]) && parts[i] != parts[i + 1] && !g_conf.count(parts[i]) && !g_conf.count(parts[i + 1])) delim = false;
 		if (delim) {
 			for (size_t i = 0; i + 1 < parts.size(); i++)	// RST599 / UR599 stay glued
 				if ((parts[i] == "RST" || parts[i] == "UR") && is_report(parts[i + 1])) { parts[i] += parts[i + 1]; parts.erase(parts.begin() + i + 1); }
@@ -722,6 +731,160 @@ bool call_end_after(const std::vector<std::string> &tok, size_t e)
 	return p == "K" || p == "KN" || p == "AR" || p == "BK" || p == "PSE" || p == "CQ" || p == "DE";
 }
 
+
+namespace {
+// ---- re-segmentation of garbled / glued text ------------------------------------------------------------------
+// Pieces for the segmentation: CW abbreviations, reports, ham words and ordinary words (no call signs, no names)
+std::set<std::string> &ham_set() { static std::set<std::string> h; if (h.empty()) for (const char *const *p = WORDS; *p; p++) h.insert(*p); return h; }
+bool all_alpha(const std::string &t) { for (size_t i = 0; i < t.size(); i++) if (!is_alpha(t[i])) return false; return !t.empty(); }
+bool seg_item(const std::string &p, bool first)
+{
+	if (p.size() < 2 || p.size() > 12) return false;
+	if (!first && is_suffix_part(p)) return false;
+	if (is_strong(p) || is_report(p) || ham_set().count(p)) return true;
+	if (p.size() >= 3 && all_alpha(p) && (word_set().count(p) || is_inflected(p))) return true;
+	return false;
+}
+// the whole text as the fewest known pieces (a lone A or I is allowed at either end); false if impossible
+bool full_seg(const std::string &t, std::vector<std::string> &out)
+{
+	const size_t n = t.size();
+	if (n < 3 || n > 16) return false;
+	const int INF = 1000;
+	std::vector<int> c(n + 1, INF), pv(n + 1, -1);
+	c[0] = 0;
+	for (size_t e = 1; e <= n; e++)
+		for (size_t b = 0; b < e; b++) {
+			if (c[b] >= INF) continue;
+			const std::string q = t.substr(b, e - b);
+			int w = INF;
+			if (q.size() == 1) { if ((q == "A" || q == "I") && (b == 0 || e == n)) w = 3; }
+			else if (seg_item(q, b == 0)) w = 2;
+			if (w < INF && c[b] + w < c[e]) { c[e] = c[b] + w; pv[e] = (int)b; }
+		}
+	if (c[n] >= INF) return false;
+	out.clear();
+	for (size_t e = n; e > 0; e = (size_t)pv[e]) out.insert(out.begin(), t.substr(pv[e], e - pv[e]));
+	return true;
+}
+bool strong_seg(const std::string &t, std::vector<std::string> &out)
+{
+	if (!full_seg(t, out)) return false;
+	for (size_t i = 0; i < out.size(); i++) if (!is_strong(out[i])) return false;
+	return true;
+}
+// a piece of text (a few leftover characters): known pieces, or up to 2 junk characters kept as they are
+bool edge_pieces(const std::string &t, std::vector<std::string> &out)
+{
+	if (t.empty()) return true;
+	std::vector<std::string> sg;
+	if (t.size() >= 2 && full_seg(t, sg)) { out.insert(out.end(), sg.begin(), sg.end()); return true; }
+	if (t.size() <= 2) { out.push_back(t); return true; }
+	// 1-2 junk characters at one end: CQCQD -> CQ CQ D
+	for (size_t j = 1; j <= 2 && t.size() > j + 2; j++) {
+		if (full_seg(t.substr(j), sg)) { out.push_back(t.substr(0, j)); out.insert(out.end(), sg.begin(), sg.end()); return true; }
+		if (full_seg(t.substr(0, t.size() - j), sg)) { out.insert(out.end(), sg.begin(), sg.end()); out.push_back(t.substr(t.size() - j)); return true; }
+	}
+	return false;
+}
+// UR5NNBK -> UR5NN BK, RST599TU -> RST599 TU: "UR" / "RST" + report glued to the next keyword (the report itself stays glued to UR / RST)
+std::vector<std::string> report_split(const std::string &t)
+{
+	std::vector<std::string> out;
+	size_t pl = t.compare(0, 2, "UR") == 0 ? 2 : (t.compare(0, 3, "RST") == 0 ? 3 : 0);
+	if (!pl || t.size() < pl + 5) return out;
+	if (!is_report(t.substr(pl, 3))) return out;
+	const std::string rest = t.substr(pl + 3);
+	if (rest.size() >= 2 && (is_strong(rest) || ham_set().count(rest))) { out.push_back(t.substr(0, pl + 3)); out.push_back(rest); }
+	return out;
+}
+// "CQCQCQCQC" -> CQ CQ CQ CQ C, "DER9DTR9DTR9DTPSE" -> DE R9DT R9DT R9DT PSE, "CQCQDRX6DKRX6DK" -> CQ CQ D RX6DK RX6DK:
+// a call sign or a CW keyword repeated 2 or more times in a glued token
+std::vector<std::string> repeat_split(const std::string &t)
+{
+	std::vector<std::string> out;
+	const size_t n = t.size();
+	if (n < 6 || n > 24) return out;
+	size_t bestcov = 0, bb = 0, bl = 0, bk = 0;
+	std::vector<std::string> bu;
+	for (size_t ul = 2; ul <= 8; ul++)
+		for (size_t b = 0; b <= 5 && b + 2 * ul <= n; b++) {
+			const std::string u = t.substr(b, ul);
+			size_t k = 1;
+			while (b + (k + 1) * ul <= n && t.compare(b + k * ul, ul, u) == 0) k++;
+			if (k < 2 || k * ul <= bestcov) continue;
+			std::vector<std::string> us;
+			if (ul >= 4 && callid::is_call_rx(u) && call_suffix_ok(u)) us.push_back(u);
+			else if (!strong_seg(u, us)) continue;
+			if (n - b - k * ul > 5) continue;
+			bestcov = k * ul; bb = b; bl = ul; bk = k; bu = us;
+		}
+	if (!bestcov) return out;
+	std::vector<std::string> pre, post;
+	if (!edge_pieces(t.substr(0, bb), pre) || !edge_pieces(t.substr(bb + bk * bl), post)) return out;
+	out = pre;
+	for (size_t i = 0; i < bk; i++) out.insert(out.end(), bu.begin(), bu.end());
+	out.insert(out.end(), post.begin(), post.end());
+	return out;
+}
+// one unknown glued token cut at a known word: BYTOGEXAGN -> BYTOGEX AGN, CQCZCQ8LN -> CQ CZCQ8LN, NXMASEHAPWJPEW -> N XMAS EHAPWJPEW,
+// AHERE -> A HERE, DELTALOOP -> DELTA LOOP
+std::vector<std::string> word_split(const std::string &t)
+{
+	std::vector<std::string> out;
+	const size_t n = t.size();
+	if (n < 5 || n > 24) return out;
+	// CQ glued to something unknown
+	if (n >= 6 && t.compare(0, 2, "CQ") == 0 && !is_known(t.substr(2))) { out.push_back("CQ"); out.push_back(t.substr(2)); return out; }
+	// DE glued to a call sign
+	if (n >= 6 && t.compare(0, 2, "DE") == 0 && callid::is_call_rx(t.substr(2)) && call_suffix_ok(t.substr(2))) { out.push_back("DE"); out.push_back(t.substr(2)); return out; }
+	if (!all_alpha(t)) return out;
+	// the ending of a procedural phrase glued to unknown text (not PSE: COLLAPSE, ECLIPSE)
+	static const char *const SUF[] = { "CUAGN", "AGN", "TNX", "TKS", "CUL", "HPE", "PLS", 0 };
+	for (const char *const *q = SUF; *q; q++) {
+		const size_t l = strlen(*q);
+		if (n >= l + 3 && t.compare(n - l, l, *q) == 0 && !is_dictword(t.substr(0, n - l))) { out.push_back(t.substr(0, n - l)); out.push_back(*q); return out; }
+	}
+	// two ham words glued together: DELTALOOP
+	{
+		for (size_t c = 4; c + 4 <= n; c++) {
+			const std::string a = t.substr(0, c), b = t.substr(c);
+			if (ham_set().count(a) && ham_set().count(b) && !is_suffix_part(b)) { out.push_back(a); out.push_back(b); return out; }
+		}
+	}
+	// a lone A / I in front of a word: AHERE -> A HERE
+	if ((t[0] == 'A' || t[0] == 'I') && n >= 5 && n <= 9) {
+		const std::string r = t.substr(1);
+		if (r.size() >= 4 && (ham_set().count(r) || is_strong(r) || word_set().count(r))) { out.push_back(t.substr(0, 1)); out.push_back(r); return out; }
+	}
+	// a ham word of 4+ letters inside a long garbled token (10+ letters)
+	if (n >= 10) {
+		for (size_t l = 8; l >= 4; l--)
+			for (size_t b = 0; b + l <= n; b++) {
+				const std::string p = t.substr(b, l);
+				if (!(ham_set().count(p) || is_strong(p)) || is_suffix_part(p)) continue;
+				if (b) out.push_back(t.substr(0, b));
+				out.push_back(p);
+				if (b + l < n) out.push_back(t.substr(b + l));
+				return out;
+			}
+	}
+	return out;
+}
+// the call signs confirmed by the text itself (>= 2 whole words): used to repair a damaged copy of the same call
+bool edit1(const std::string &a, const std::string &b)
+{
+	if (a == b) return false;
+	size_t la = a.size(), lb = b.size();
+	if (la + 1 < lb || lb + 1 < la) return false;
+	size_t i = 0;
+	while (i < la && i < lb && a[i] == b[i]) i++;
+	if (la == lb) return a.compare(i + 1, std::string::npos, b, i + 1, std::string::npos) == 0;
+	if (la + 1 == lb) return a.compare(i, std::string::npos, b, i + 1, std::string::npos) == 0;
+	return b.compare(i, std::string::npos, a, i + 1, std::string::npos) == 0;
+}
+}	// namespace
+
 std::string retro(const std::string &in, const std::string &call)
 {
 	std::vector<std::string> tok;
@@ -741,9 +904,35 @@ std::string retro(const std::string &in, const std::string &call)
 		run_all(tok, i, r);
 		for (size_t q = 0; q < r.size(); q++) runcnt[r[q].second]++;
 	}
+	// call signs confirmed by the text itself (>= 2 whole words) and the call sign of the caller
+	std::map<std::string, int> wc;
+	for (size_t i = 0; i < n; i++) if (tok[i].size() >= 4 && callid::is_call_rx(tok[i]) && call_suffix_ok(tok[i]) && !is_dictword(tok[i])) wc[tok[i]]++;
+	g_conf.clear();
+	for (std::map<std::string, int>::const_iterator it = wc.begin(); it != wc.end(); ++it) if (it->second >= 2) g_conf.insert(it->first);
+	if (call.size() >= 4) g_conf.insert(call);
 	std::vector<std::string> out;
 	for (size_t i = 0; i < n; i++) {
 		std::string a = tok[i];
+		// a damaged copy of a confirmed call sign (one character wrong, missing or added; the call is there 3+ times, the copy once)
+		if (a.size() >= 5 && !g_conf.count(a) && wc[a] <= 1 && callid::is_call_rx(a)) {
+			std::string fix;
+			for (std::set<std::string>::const_iterator it = g_conf.begin(); it != g_conf.end(); ++it)
+				if (wc[*it] >= 3 && edit1(a, *it)) { fix = *it; break; }
+			if (!fix.empty()) { out.push_back(fix); changed++; continue; }
+		}
+		// a confirmed call sign with its first character lost, glued to garbage: SZ8HZ8EYP (IZ8EYP) -> SZ8H IZ8EYP
+		if (!is_known(a) && a.size() >= 7 && !g_conf.count(a)) {
+			std::string hit;
+			for (std::set<std::string>::const_iterator it = g_conf.begin(); it != g_conf.end(); ++it) {
+				const std::string &c = *it;
+				if (c.size() >= 5 && a.size() > c.size() && a.compare(a.size() - c.size(), c.size(), c) == 0) { hit = c; break; }
+				if (c.size() >= 6 && a.size() >= c.size() + 2 && a.compare(a.size() - c.size() + 1, c.size() - 1, c, 1, std::string::npos) == 0) { hit = c; break; }
+			}
+			if (!hit.empty()) {
+				size_t keep = a.size() - (a.compare(a.size() - hit.size(), hit.size(), hit) == 0 ? hit.size() : hit.size() - 1);
+				if (keep >= 2) { out.push_back(a.substr(0, keep)); out.push_back(hit); changed++; continue; }
+			}
+		}
 		{
 			std::string rc;
 			size_t k = run_pick(tok, i, runcnt, rc);
@@ -767,8 +956,32 @@ std::string retro(const std::string &in, const std::string &call)
 			while (used < 3 && i + used + 1 < n && try_join(j, tok[i + used + 1])) used++;	// ("OK1DF" "/" "DL8E" joins twice)
 			if (used) { out.push_back(j); i += used; changed++; continue; }
 		}
-		std::vector<std::string> parts = try_split(a);
+		// fragments of garbled words that together make known words: "Q RZDX" -> QRZ DX, "Y EARBT" -> YEAR BT
+		if (i + 1 < n && !is_known(a) && a.size() <= 6) {
+			bool done = false;
+			for (size_t len = 2; len <= 3 && !done && i + len <= n; len++) {
+				std::string j;
+				bool ok = true;
+				for (size_t k = 0; k < len; k++) {
+					const std::string &q = tok[i + k];
+					if (is_known(q) || q.size() > 6 || !all_alpha(q)) { ok = false; break; }
+					j += q;
+				}
+				std::vector<std::string> sg;
+				if (!ok || j.size() < 4 || j.size() > 13 || !full_seg(j, sg) || sg.size() > 3) continue;
+				bool big = false;
+				for (size_t k = 0; k < sg.size(); k++) if (sg[k].size() >= 3) big = true;
+				if (!big) continue;
+				out.insert(out.end(), sg.begin(), sg.end());
+				i += len - 1; changed++; done = true;
+			}
+			if (done) continue;
+		}
+		std::vector<std::string> parts = report_split(a);
+		if (parts.empty()) parts = try_split(a);
 		if (parts.empty()) parts = dict_split(a);
+		if (parts.empty() && !is_known(a)) parts = repeat_split(a);
+		if (parts.empty() && !is_known(a)) parts = word_split(a);
 		if (!parts.empty()) { out.insert(out.end(), parts.begin(), parts.end()); changed++; continue; }
 		out.push_back(a);
 	}
@@ -807,3 +1020,7 @@ std::string fix_text(const std::string &in)
 }
 
 }	// namespace spacefix
+
+#ifdef SPACEFIX_DEBUG
+namespace spacefix { int debug_known(const std::string &t) { return (is_known(t) ? 1 : 0) | (is_strong(t) ? 2 : 0) | (is_dictword(t) ? 4 : 0) | (is_stop(t) ? 8 : 0); } }
+#endif
