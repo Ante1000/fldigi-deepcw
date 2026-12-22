@@ -1231,13 +1231,19 @@ int cw::rx_process(const double *buf, int len)
 		if (sec) {
 			double s500 = 0, win = 0;
 			bool ok = dcw->snr500(s500, win);
-			char b[96];
+			char b[128];
+			// element S/N: mean level of the dots / dashes against the gaps between them (>= 12 elements, 8 ... 20 s)
+			double eld = 0, elw = 0; int eln = 0;
+			bool elok = dcw->element_snr(eld, eln, elw);
+			char eb[48];
+			if (elok) snprintf(eb, sizeof(eb), "el/gap %.0f dB (%d el, %.0f s)", eld, eln, elw);
+			else snprintf(eb, sizeof(eb), "el/gap ...");
 			if (ok) {
 				autofill::snr_update(s500);
-				snprintf(b, sizeof(b), "S/N %.0f dB (500 Hz, %.0f s)", s500, win);
+				snprintf(b, sizeof(b), "S/N %.0f dB (500 Hz, %.0f s)  |  %s", s500, win, eb);
 				put_Sn(autofill::s_text(s500).c_str());
 			} else {
-				snprintf(b, sizeof(b), "S/N ...  (3 s)");
+				snprintf(b, sizeof(b), "S/N ...  (3 s)  |  %s", eb);
 				put_Sn("S-");
 			}
 			put_Status2("DeepAI");

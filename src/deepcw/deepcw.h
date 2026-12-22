@@ -50,6 +50,11 @@ public:
 	bool snr500(double &db, double &window_s) const;
 	void snr_reset();	// forget the S/N history (cursor moved to another station)
 
+	// Element S/N (dB, normalised to 500 Hz): mean power while a dot / dash is keyed against the mean power of the gaps between
+	// them, over the last 8 s, the window grows (up to 20 s) until at least 12 elements (dots / dashes) are in it. Returns false while
+	// there is no valid value (less than 3 s of data, no signal, fewer than 12 elements). Updated once per second.
+	bool element_snr(double &db, int &elements, double &window_s) const;
+
 	// Human readable statistics / last error, for the log.
 	std::string stats();
 

@@ -273,6 +273,75 @@ static bool audio_to_spectrogram(const float *audio, int len, const metadata &m,
 	return true;
 }
 
+// ---------------------------------------------------------------- element S/N
+// fine: band power per 10 ms block. Elements = runs of at least 30 ms above the middle (geometric) between the noise level
+// (15 % quantile) and the signal level (92 % quantile). S/N = (mean power in the elements - mean power in the gaps) / mean gap power,
+// the first / last blocks next to every edge are not counted (switching ramps), normalised to a 500 Hz noise bandwidth.
+static bool element_snr_eval(const std::vector<float> &v, double ebw, double &db, int &n_el)
+{
+	const size_t m = v.size();
+	if (m < 300) return false;
+	std::vector<float> s(m);
+	for (size_t i = 0; i < m; i++) {
+		size_t a = i ? i - 1 : 0, b = i + 1 < m ? i + 1 : m - 1;
+		s[i] = (v[a] + v[i] + v[b]) / 3.f;
+	}
+	std::vector<float> q(s);
+	size_t lo = m * 15 / 100, hi = m * 92 / 100;
+	std::nth_element(q.begin(), q.begin() + lo, q.end());
+	double noise = std::max(1e-18, (double)q[lo]);
+	std::nth_element(q.begin(), q.begin() + hi, q.end());
+	double sig = (double)q[hi];
+	if (sig < noise * 2.0) return false;				// less than 3 dB: no keyed signal
+	const double thr = sqrt(noise * sig);
+	std::vector<char> on(m);
+	for (size_t i = 0; i < m; i++) on[i] = (double)s[i] > thr;
+	// elements: runs of >= 3 blocks; shorter runs are noise spikes (dropped to "gap" but also excluded from the gap mean)
+	std::vector<char> cls(m, 0);						// 0 = gap, 1 = element, 2 = excluded
+	int n = 0;
+	for (size_t i = 0; i < m; ) {
+		size_t j = i;
+		while (j < m && on[j] == on[i]) j++;
+		size_t len = j - i;
+		if (on[i]) {
+			if (len >= 3) {
+				n++;
+				for (size_t k = i + 1; k + 1 < j; k++) cls[k] = 1;
+				cls[i] = 2; cls[j - 1] = 2;
+			} else for (size_t k = i; k < j; k++) cls[k] = 2;
+		} else if (len >= 3) {
+			for (size_t k = i + 1; k + 1 < j; k++) cls[k] = 0;
+			cls[i] = 2; cls[j - 1] = 2;
+		} else for (size_t k = i; k < j; k++) cls[k] = 2;
+		i = j;
+	}
+	double pon = 0, poff = 0; size_t non = 0, noff = 0;
+	for (size_t i = 0; i < m; i++) {
+		if (cls[i] == 1) { pon += v[i]; non++; }
+		else if (cls[i] == 0 && !on[i]) { poff += v[i]; noff++; }
+	}
+	if (non < 10 || noff < 20) return false;
+	pon /= (double)non; poff = std::max(1e-18, poff / (double)noff);
+	double lin = std::max(pon - poff, poff * 1e-3) / (poff * (500.0 / std::max(10.0, ebw)));
+	db = 10 * log10(lin);
+	n_el = n;
+	return true;
+}
+
+static bool element_snr_calc(const std::deque<float> &fine, double ebw, double &db, int &n_el, double &win_s)
+{
+	const size_t N = fine.size();
+	if (N < 300) return false;
+	for (double w = 8.0; w <= 20.01; w += 4.0) {
+		size_t m = std::min(N, (size_t)(w * 100.0));
+		std::vector<float> v(fine.end() - (long)m, fine.end());
+		double d = 0; int n = 0;
+		if (element_snr_eval(v, ebw, d, n) && n >= 12) { db = d; n_el = n; win_s = (double)m / 100.0; return true; }
+		if (m == N) break;
+	}
+	return false;
+}
+
 // ---------------------------------------------------------------- stitcher
 struct span { int ch; int start, end; };
 
@@ -604,6 +673,8 @@ struct engine::impl {
 	std::atomic<bool> snr500_ok, snr_reset_req;
 	int snr500_cnt;
 	double blk_acc; int blk_n; std::deque<float> blk_ring, blk_long;	// band power per 50 ms block (S/N estimate)
+	double fine_acc; int fine_n, el_cnt; std::deque<float> fine;		// band power per 10 ms block (element S/N)
+	std::atomic<bool> el_ok; double st_el_db, st_el_win; int st_el_n;
 	std::string last_err;
 	std::atomic<int> delay_req;
 	std::atomic<int> nb_lo, nb_hi;	// pass band (spectrogram bins) used for the noise estimate
@@ -634,7 +705,7 @@ struct engine::impl {
 		transcript_nonempty(false), generation(0)
 	{
 		st_windows = 0; st_fail = 0; st_chars = 0; st_in_samples = 0;
-		st_ms = 0; st_in_rms = 0; st_band_rms = 0; st_snr_db = 0; st_snr500 = 0; st_snr500_win = 0; snr500_ok = false; snr_reset_req = false; snr500_cnt = 0; nb_lo = -1; nb_hi = -1; noise_scale_a = getenv("DEEPCW_NK") ? atof(getenv("DEEPCW_NK")) : 1.0; gate_db_a = getenv("DEEPCW_GATE") ? atof(getenv("DEEPCW_GATE")) : 0.0; peak_ref = 0.0; noise_scale = 1.0; norm_mode = getenv("DEEPCW_NORM") ? atoi(getenv("DEEPCW_NORM")) : 1; blk_acc = 0; blk_n = 0; delay_req = 0; reset_req = false; cur_delay = 1;
+		st_ms = 0; st_in_rms = 0; st_band_rms = 0; st_snr_db = 0; st_snr500 = 0; st_snr500_win = 0; snr500_ok = false; snr_reset_req = false; snr500_cnt = 0; nb_lo = -1; nb_hi = -1; noise_scale_a = getenv("DEEPCW_NK") ? atof(getenv("DEEPCW_NK")) : 1.0; gate_db_a = getenv("DEEPCW_GATE") ? atof(getenv("DEEPCW_GATE")) : 0.0; peak_ref = 0.0; noise_scale = 1.0; norm_mode = getenv("DEEPCW_NORM") ? atoi(getenv("DEEPCW_NORM")) : 1; blk_acc = 0; blk_n = 0; fine_acc = 0; fine_n = 0; el_cnt = 0; el_ok = false; st_el_db = 0; st_el_win = 0; st_el_n = 0; delay_req = 0; reset_req = false; cur_delay = 1;
 	}
 
 	void reset_locked()
@@ -863,6 +934,13 @@ void engine::set_noise_scale(double k) { p->noise_scale_a = k < 0.2 ? 0.2 : (k >
 
 double engine::snr_db() const { return p->st_snr_db; }
 
+bool engine::element_snr(double &db, int &elements, double &window_s) const
+{
+	if (!p->el_ok) return false;
+	db = p->st_el_db; elements = p->st_el_n; window_s = p->st_el_win;
+	return true;
+}
+
 bool engine::snr500(double &db, double &window_s) const
 {
 	if (!p->snr500_ok) return false;
@@ -998,8 +1076,21 @@ void engine::process(const double *buf, int len, int in_rate, double tone_hz, do
 			}
 		} else { yi = d.zi[n]; yq = d.zq[n]; }
 		d.blk_acc += yi * yi + yq * yq;
+		d.fine_acc += yi * yi + yq * yq;
+		if (++d.fine_n >= (int)(out_rate * 0.01)) {
+			d.fine.push_back((float)(d.fine_acc / d.fine_n));
+			d.fine_acc = 0; d.fine_n = 0;
+			if (d.fine.size() > 2000) d.fine.pop_front();	// last 20 s
+			if (++d.el_cnt >= 100) {	// once per second
+				d.el_cnt = 0;
+				double ebw = filt ? bw_hz : (d.md.max_hz - d.md.min_hz);
+				double db = 0, win = 0; int n = 0;
+				if (element_snr_calc(d.fine, ebw, db, n, win)) { d.st_el_db = db; d.st_el_n = n; d.st_el_win = win; d.el_ok = true; }
+				else d.el_ok = false;
+			}
+		}
 		if (++d.blk_n >= (int)(out_rate * 0.05)) {
-			if (d.snr_reset_req.exchange(false)) { d.blk_ring.clear(); d.blk_long.clear(); d.snr500_ok = false; d.snr500_cnt = 0; }
+			if (d.snr_reset_req.exchange(false)) { d.blk_ring.clear(); d.blk_long.clear(); d.snr500_ok = false; d.snr500_cnt = 0; d.fine.clear(); d.el_ok = false; d.el_cnt = 0; }
 			d.blk_ring.push_back((float)(d.blk_acc / d.blk_n));
 			if (d.blk_ring.size() > 120) d.blk_ring.pop_front();	// last 6 s
 			d.blk_long.push_back((float)(d.blk_acc / d.blk_n));
