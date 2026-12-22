@@ -317,15 +317,20 @@ std::vector<std::string> try_split(const std::string &t0)
 		if (mid.size() >= 2) { out.push_back("CQ"); out.push_back(mid); out.push_back("DE"); return out; }
 	}
 	// the whole token made of known parts (fewest parts): TU73SK -> TU 73 SK, 599TU -> 599 TU, FBTU -> FB TU
-	std::vector<int> cnt(n + 1, 1000), prev(n + 1, -1);
+	// fewest parts; between equal splits the one with keywords / reports is preferred to one with a loose call sign
+	// (TU + UX2HB + 5NN, not TU + UX2H + B5NN): a call sign piece costs a little more
+	std::vector<int> cnt(n + 1, 100000), prev(n + 1, -1);
 	cnt[0] = 0;
 	for (size_t e = 2; e <= n; e++)
 		for (size_t b = 0; b + 2 <= e; b++) {
-			if (cnt[b] >= 1000) continue;
-			if (b > 0 && is_suffix_part(t.substr(b, e - b))) continue;	// TUES is not TU + ES, WORKED is not WORK + ED
-			if (is_item(t.substr(b, e - b)) && cnt[b] + 1 < cnt[e]) { cnt[e] = cnt[b] + 1; prev[e] = (int)b; }
+			if (cnt[b] >= 100000) continue;
+			const std::string pc = t.substr(b, e - b);
+			if (b > 0 && is_suffix_part(pc)) continue;	// TUES is not TU + ES, WORKED is not WORK + ED
+			if (!is_item(pc)) continue;
+			const int w = (is_strong(pc) || is_report(pc)) ? 100 : 101;
+			if (cnt[b] + w < cnt[e]) { cnt[e] = cnt[b] + w; prev[e] = (int)b; }
 		}
-	if (cnt[n] >= 2 && cnt[n] < 1000) {
+	if (cnt[n] >= 200 && cnt[n] < 100000) {
 		std::vector<std::string> parts;
 		for (size_t e = n; e > 0; e = (size_t)prev[e]) parts.insert(parts.begin(), t.substr(prev[e], e - prev[e]));
 		bool delim = false;
@@ -1110,5 +1115,7 @@ std::string fix_text(const std::string &in)
 
 #ifdef SPACEFIX_DEBUG
 namespace spacefix { std::vector<std::string> debug_chain(const std::string &t) { g_seen.insert("RAM"); return chain_split(t); }
+std::vector<std::string> debug_split(const std::string &t) { return try_split(t); }
+bool debug_item(const std::string &t) { return is_item(t); }
 int debug_known(const std::string &t) { return (is_known(t) ? 1 : 0) | (is_strong(t) ? 2 : 0) | (is_dictword(t) ? 4 : 0) | (is_stop(t) ? 8 : 0); } }
 #endif
