@@ -484,18 +484,32 @@ void FTextRX::clear(void)
 	s_text.clear();
 	s_style.clear();
 	retro_anchor = 0;
-	ab_open = false; ab_anchor = 0; ab_a.clear(); ab_b.clear();
+	ab_open = false; ab_anchor = 0; ab_a.clear();
 	static_cast<MVScrollbar*>(mVScrollBar)->clear();
 }
 
-// ---- A/B test display -------------------------------------------------------------------------------------------
-// Row A = decoder without the weak signal cut-off, row B = the same signal with the cut-off. The block (two rows) is rewritten
+// ---- test display (Ctrl+Q) -------------------------------------------------------------------------------------------
+// Row A = the raw decoder text, row B = the same text with the "AI text corr." (spacefix::retro). The block (two rows) is rewritten
 // as characters arrive; when either row is full the block is closed and the next one starts two lines below.
+std::string FTextRX::ab_corr(const std::string &raw)
+{
+	std::string norm = raw;
+	bool trail = !norm.empty() && norm[norm.size() - 1] == ' ';
+	while (!norm.empty() && norm[norm.size() - 1] == ' ') norm.erase(norm.size() - 1);
+	size_t lead = 0;
+	while (lead < norm.size() && norm[lead] == ' ') lead++;
+	if (lead) norm.erase(0, lead);
+	if (norm.empty()) return "";
+	std::string cor = spacefix::retro(norm, "");
+	if (trail) cor += ' ';
+	return cor;
+}
+
 void FTextRX::ab_break(void)
 {
 	if (!ab_open) return;
 	ab_open = false;
-	ab_a.clear(); ab_b.clear();
+	ab_a.clear();
 	add('\n', RECV); add('\n', RECV);
 }
 
@@ -516,14 +530,15 @@ void FTextRX::ab_show(void)
 	free(lt);
 	s_style = std::string(s_text.size(), char(FTEXT_DEF + RECV));
 	insert_position(tbuf->length());
+	std::string b = ab_corr(ab_a);
 	add("A: ", CTRL);
 	for (size_t i = 0; i < ab_a.size(); i++) add((unsigned int)(unsigned char)ab_a[i], RECV);
 	add('\n', RECV);
 	add("B: ", CTRL);
-	for (size_t i = 0; i < ab_b.size(); i++) add((unsigned int)(unsigned char)ab_b[i], RECV);
+	for (size_t i = 0; i < b.size(); i++) add((unsigned int)(unsigned char)b[i], RECV);
 }
 
-void FTextRX::ab_add(int row, const std::string &t)
+void FTextRX::ab_add(const std::string &t)
 {
 	fl_font(textfont(), textsize());
 	const double avail = (double)(text_area.w - mVScrollBar->w() - LEFT_MARGIN - RIGHT_MARGIN) - 2.0 * fl_width("M");
@@ -531,15 +546,16 @@ void FTextRX::ab_add(int row, const std::string &t)
 		unsigned char c = (unsigned char)t[i];
 		if (c == '\n') c = ' ';
 		if (c < ' ' || c >= 0x7f) continue;
-		std::string &r = row ? ab_b : ab_a;
-		if (c == ' ' && (r.empty() || r[r.size() - 1] == ' ')) continue;
-		std::string probe = std::string("A: ") + r + (char)c;
-		if (fl_width(probe.c_str()) >= avail) {
-			if (ab_open) { ab_show(); }	// the full row is displayed before the jump
+		if (c == ' ' && (ab_a.empty() || ab_a[ab_a.size() - 1] == ' ')) continue;
+		std::string raw = ab_a + (char)c;
+		std::string pa = std::string("A: ") + raw, pb = std::string("B: ") + ab_corr(raw);
+		if (fl_width(pa.c_str()) >= avail || fl_width(pb.c_str()) >= avail) {
+			if (ab_open) ab_show();	// the full rows are displayed before the jump
 			ab_break();
 			if (c == ' ') continue;
+			raw = std::string(1, (char)c);
 		}
-		(row ? ab_b : ab_a) += (char)c;
+		ab_a = raw;
 	}
 	ab_show();
 }

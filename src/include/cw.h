@@ -108,7 +108,6 @@ protected:
 	bool		use_matched_filter;
 
 	deepcw::engine	*dcw;			// DeepCW neural decoder (optional)
-	deepcw::engine	*dcw2;			// A/B test build only: second decoder (with the weak signal cut-off)
 	bool		dcw_tried;
 	bool		deepcw_active();
 	void		deepcw_feed(const double *buf, int len);

@@ -64,8 +64,8 @@ public:
 	void		mark_calls(void);	// call signs in dark blue bold
 	void		retro_mark(void);	// start of the window: the cursor / VFO was moved
 	void		retro(const std::string &call);	// AI spacing corr.: corrects the tail of the received text
-	// A/B test display: two decoders written in two rows (A: no cut-off, B: with cut-off); when a row is full the block ends
-	void		ab_add(int row, const std::string &t);
+	// test display (Ctrl+Q): row A = raw decoder text, row B = the same text with the AI text correction; when a row is full the block ends
+	void		ab_add(const std::string &t);
 	void		ab_break(void);
 
 	void		setFont(Fl_Font f, int attr = NATTR);
@@ -130,7 +130,8 @@ private:
 	int retro_anchor;
 	bool ab_open;
 	int ab_anchor;
-	std::string ab_a, ab_b;
+	std::string ab_a;			// raw text of the current block
+	std::string ab_corr(const std::string &raw);
 	void ab_show(void);
 
 protected:

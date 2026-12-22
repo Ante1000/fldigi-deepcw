@@ -28,9 +28,6 @@
 
 #define CW_DEBUG 0
 
-// A/B test mode (Ctrl+Q): the RX window shows two rows, A = DeepCW with the default settings (noise 1.0, delay 1 s), B = with the noise level of the bottom bar
-static volatile bool deepcw_ab_on = false;
-void deepcw_ab_toggle() { deepcw_ab_on = !deepcw_ab_on; }
 #include <config.h>
 
 #include <cstring>
@@ -268,7 +265,6 @@ void cw::tx_init()
 void cw::rx_init()
 {
 	if (dcw) dcw->reset();
-	if (dcw2) dcw2->reset();
 	bf_n = 0; bf_ref = -1; bf_marker = false; bf_holding = false; bf_hold.clear();
 	autofill::take_history_request();
 	deepcw_ui_update();
@@ -319,7 +315,6 @@ cw::~cw() {
 	if (bitfilter) delete bitfilter;
 	if (trackingfilter) delete trackingfilter;
 	if (dcw) delete dcw;
-	if (dcw2) delete dcw2;
 	stop_cwio_thread();
 #if USE_LIBGPIOD
 	stop_gpio_thread();
@@ -332,7 +327,6 @@ static int filnbr = -1;
 cw::cw() : modem()
 {
 	dcw = 0;
-	dcw2 = 0;
 	dcw_tried = false;
 	bf_w = bf_n = 0; bf_ref = bf_prev = -1; bf_t = 0; bf_rf = 0; bf_marker = false; bf_holding = false; bf_hold_until = 0;
 	cap |= CAP_BW;
@@ -916,6 +910,36 @@ static bool deepcw_locate(std::string &model, std::string &json, std::string &ru
 	return false;
 }
 
+// Test mode (Ctrl+Q): the RX window shows two rows, A = the raw DeepCW text, B = the same text with the "AI text corr." applied.
+// While the test runs the "AI text corr." check box is switched on and greyed out (deepcw_ab_ui in fl_digi.cxx).
+static volatile bool deepcw_ab_on = false;
+bool deepcw_ab_active() { return deepcw_ab_on; }
+void deepcw_ab_toggle()
+{
+	if (!deepcw_ab_on && !progdefaults.CWdeepcw) return;	// only with the DeepAI decoder
+	deepcw_ab_on = !deepcw_ab_on;
+	deepcw_ab_ui(deepcw_ab_on);
+}
+
+// Adaptive noise level multiplier k of the DeepCW input normalisation, chosen from the band filter width (BW).
+// The model was trained on noise of the whole band; the wider the band filter, the more noise is let through and the higher the
+// multiplier has to be. Measured on weak / noisy recordings (best k for every BW, tests with BW 25 ... 1000 Hz, k 0.2 ... 6):
+//   BW   25   50  100  150  200  400  500  700 1000 Hz
+//   k   0.2  0.3  0.6  1.0  1.2  2.0  3.0  4.0  5.0      (k = 1.0 at 150 Hz is the centre of the curve)
+// Between the points k is interpolated linearly, so moving the BW counter of the bar changes k smoothly. There is no manual setting.
+// To change the curve edit the table below (BW in Hz, k).
+static double deepcw_k_for_bw(double bw)
+{
+	static const double P[][2] = { {25, 0.2}, {50, 0.3}, {150, 1.0}, {500, 3.0}, {700, 4.0}, {1000, 5.0} };
+	const int n = (int)(sizeof(P) / sizeof(P[0]));
+	if (bw <= P[0][0]) return P[0][1];
+	if (bw >= P[n - 1][0]) return P[n - 1][1];
+	for (int i = 1; i < n; i++)
+		if (bw <= P[i][0])
+			return P[i - 1][1] + (P[i][1] - P[i - 1][1]) * (bw - P[i - 1][0]) / (P[i][0] - P[i - 1][0]);
+	return 1.0;
+}
+
 bool cw::deepcw_active()
 {
 	if (!progdefaults.CWdeepcw) return false;
@@ -1029,64 +1053,40 @@ void cw::deepcw_feed(const double *buf, int len)
 	// band-limit around the cursor (user setting, bottom bar "BW")
 	double bw = progdefaults.CWdeepbw;
 	if (bw < 25) bw = 25;
-	if (bw > 700) bw = 700;
-	// settings of the bottom bar: noise level multiplier (0.1 ... 2.0); the decode delay is fixed at 1 s and the weak signal cut-off is not used
-	double nk = progdefaults.CWdeepnoisek;
-	if (nk < 0.1) nk = 0.1;
-	if (nk > 2.0) nk = 2.0;
-	const int dl = 1;			// decode delay fixed at 1 s
-	{	// A/B test mode (Ctrl+Q): the second decoder is loaded the first time it is needed
+	if (bw > 1000) bw = 1000;
+	// the noise level multiplier k is chosen adaptively from the band width (see deepcw_k_for_bw); the decode delay is fixed at 1 s
+	const double nk = deepcw_k_for_bw(bw);
+	const int dl = 1;
+	dcw->set_gate_db(0);
+	dcw->set_delay(dl);
+	dcw->set_noise_scale(nk);	// k adapts to the BW: 0.2 (25 Hz) ... 1.0 (150 Hz) ... 5.0 (1000 Hz)
+	if (deepcw_ab_on && !progdefaults.CWdeepcw) { deepcw_ab_on = false; deepcw_ab_ui(false); }
+	{	// test mode (Ctrl+Q): raw text (row A) and the text with the AI text correction (row B) in the RX window
 		static bool ab_was = false;
-		if (deepcw_ab_on && (!dcw2 || !dcw2->loaded())) {
-			std::string model, json, runtime, err;
-			bool okl = deepcw_locate(model, json, runtime);
-			if (okl) {
-				if (!dcw2) dcw2 = new deepcw::engine;
-				okl = dcw2->load(model, json, runtime, err);
-			}
-			if (!okl) {
-				LOG_ERROR("DeepCW (B): %s", err.c_str());
-				if (dcw2) { delete dcw2; dcw2 = 0; }
-				deepcw_ab_on = false;
-			} else dcw2->reset();
-		}
-		bool ab_now = deepcw_ab_on && dcw2 && dcw2->loaded();
-		if (ab_now != ab_was) {
-			ab_was = ab_now;
-			if (ab_now) {
-				static const char m1[] = "\n[A/B test: A = noise 1.0, B = the noise level of the bar]\n";
+		if (deepcw_ab_on != ab_was) {
+			ab_was = deepcw_ab_on;
+			if (deepcw_ab_on) {
+				static const char m1[] = "\n[TEST: A = raw decoder text, B = with AI text corr.]\n";
 				for (const char *q = m1; *q; q++) put_rx_char(*q, FTextBase::CTRL);
 			} else {
 				REQ(rx_ab_break);
-				static const char m2[] = "\n[A/B test off]\n";
+				static const char m2[] = "\n[TEST off]\n";
 				for (const char *q = m2; *q; q++) put_rx_char(*q, FTextBase::CTRL);
 			}
 		}
-		if (!ab_now) goto ab_normal;
-		dcw->set_gate_db(0);
-		dcw->set_delay(1);
-		dcw->set_noise_scale(1.0);
-		dcw2->set_gate_db(0);
-		dcw2->set_delay(dl);
-		dcw2->set_noise_scale(nk);
-		autofill::take_history_request();	// the history decoding is not available in the A/B test
-		double bwx = bw;
+		if (!deepcw_ab_on) goto ab_normal;
+		autofill::take_history_request();	// the history decoding is not available in the test mode
 		static double mkab = -1e9;
 		double totab = frequency + (double)(wf ? (long)wf->rfcarrier() : 0);
 		if (mkab < -1e8 || autofill::qsy_recent()) mkab = totab;
 		else if (fabs(totab - mkab) > autofill::HZ) { mkab = totab; REQ(rx_ab_break); }
-		dcw->process(buf, len, samplerate, frequency, bwx);
-		dcw2->process(buf, len, samplerate, frequency, bwx);
+		dcw->process(buf, len, samplerate, frequency, bw);
 		deepcw_diag(buf, len);
-		std::string ta, tb;
-		if (dcw->get_text(ta) && !ta.empty()) REQ(rx_ab_add, 0, new std::string(ta));
-		if (dcw2->get_text(tb) && !tb.empty()) REQ(rx_ab_add, 1, new std::string(tb));
+		std::string ta;
+		if (dcw->get_text(ta) && !ta.empty()) REQ(rx_ab_add, new std::string(ta));
 		return;
 	}
 ab_normal:
-	dcw->set_gate_db(0);
-	dcw->set_delay(dl);
-	dcw->set_noise_scale(nk);
 
 	// history ring (30 s of the raw audio) and detection of "the cursor jumped to another signal"
 	double hs = progdefaults.CWdeephist;

@@ -403,7 +403,9 @@ extern Fl_Check_Button *btnSpaceFix;
 extern void cb_btnSpaceFix(Fl_Widget *w, void *d);
 extern void rx_retro(std::string *call);
 extern void rx_retro_mark();
-extern void rx_ab_add(int row, std::string *s);
+extern void rx_ab_add(std::string *s);
+extern void deepcw_ab_ui(bool on);	// fl_digi.cxx: test mode on / off (AI text corr. check box)
+extern bool deepcw_ab_active();
 extern void rx_ab_break();
 extern void deepcw_ab_toggle();	// cw.cxx: Ctrl+Q
 extern void rx_mark_calls();

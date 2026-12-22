@@ -620,9 +620,6 @@
         ELEM_(int, CWdeepdelay, "CWDEEPDELAY",                                          \
               "DeepCW decode delay in seconds (fixed at 1, no longer settable)",        \
               1)                                                                        \
-        ELEM_(double, CWdeepnoisek, "CWDEEPNOISEK",                                     \
-              "DeepCW noise level multiplier (0.1..2.0)",                                 \
-              1.0)                                                                      \
         ELEM_(int, CWdeepgate, "CWDEEPGATE",                                            \
               "DeepCW weak signal cut-off: dB below the strongest signal (0 = off)",    \
               16)                                                                       \

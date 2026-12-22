@@ -267,7 +267,8 @@ static bool audio_to_spectrogram(const float *audio, int len, const metadata &m,
 	float qv = sorted[qi];
 	float peak = *std::max_element(out.begin(), out.end());
 	double rayleigh = sqrt(-2.0 * log(1.0 - m.noise_quantile));
-	double noise = std::max(std::max((double)qv / rayleigh, (double)peak * NOISE_LEVEL_MIN_RELATIVE_TO_PEAK), NOISE_LEVEL_MIN);
+	// the noise multiplier is also used here (a band filter as wide as the model band, e.g. 1000 Hz, ends up in this branch)
+	double noise = std::max(std::max((double)qv / rayleigh * noise_scale, (double)peak * NOISE_LEVEL_MIN_RELATIVE_TO_PEAK), NOISE_LEVEL_MIN);
 	for (size_t i = 0; i < out.size(); i++)
 		out[i] = (float)log1p((double)out[i] / (float)noise);
 	return true;
