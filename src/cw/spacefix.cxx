@@ -245,8 +245,12 @@ bool call_join_ok(const std::string &j, const std::string &a, const std::string 
 bool try_join(std::string &p0, const std::string &p1)
 {
 	if (p0.empty() || p1.empty() || p0.size() + p1.size() > MAXLEN) return false;
-	// the slash always glues
+	// the slash always glues (not to a report or a lone number: "599 / P", "1 / P")
 	if ((p0[p0.size()-1] == '/' && is_alnum(p1[0])) || (p1[0] == '/' && is_alnum(p0[p0.size()-1]))) {
+		std::string other = p0[p0.size()-1] == '/' ? p0.substr(0, p0.size() - 1) : p0;
+		bool num = !other.empty();
+		for (size_t q = 0; q < other.size(); q++) if (!is_digit(other[q])) num = false;
+		if (num) return false;
 		p0 += p1;
 		return true;
 	}
@@ -533,6 +537,68 @@ size_t join_prefix_call(const std::vector<std::string> &tok, size_t i, std::stri
 		return len;
 	}
 	return 0;
+}
+
+
+// A call sign with a portable / mobile suffix (/P, /M, /MM, /AM, /A, /QRP) broken up by the decoder: the suffix is found first, then the
+// call sign is looked for backwards and put together from the pieces in front of it: "SP9 ABC / P" -> SP9ABC/P, "EA 8 / DL8E / P",
+// "SP9ABC/ P", "SP9ABC /P". A call sign built this way is trusted at once (no DE, no repetition needed). A lone K stuck to the suffix is
+// cut off (the usual keying error "SP9ABC/PK" -> SP9ABC/P K, "/QRPK" -> /QRP K). Returns the number of tokens used (0 = nothing to do).
+// 'out' receives the call sign (and the K / KN that was stuck to it).
+bool split_sfx_end(const std::string &sx, std::string &sfx, std::string &tail)
+{
+	tail.clear();
+	if (callid::portable_suffix(sx)) { sfx = sx; return true; }
+	if (sx.size() >= 2 && sx[sx.size() - 1] == 'K' && callid::portable_suffix(sx.substr(0, sx.size() - 1))) { sfx = sx.substr(0, sx.size() - 1); tail = "K"; return true; }
+	if (sx.size() >= 3 && sx.compare(sx.size() - 2, 2, "KN") == 0 && callid::portable_suffix(sx.substr(0, sx.size() - 2))) { sfx = sx.substr(0, sx.size() - 2); tail = "KN"; return true; }
+	return false;
+}
+bool portable_piece_ok(const std::string &f, bool only)
+{
+	if (f.empty() || f.size() > 8) return false;
+	for (size_t i = 0; i < f.size(); i++) if (!is_alnum(f[i]) && f[i] != '/') return false;
+	if (only) return true;
+	return !(is_stop(f) || is_unit(f) || is_strong(f) || is_report(f) || f == "K" || f == "R" || f == "N" || (f.size() >= 2 && is_dictword(f)));
+}
+size_t portable_join(const std::vector<std::string> &tok, size_t i, std::vector<std::string> &out)
+{
+	const size_t n = tok.size();
+	std::string J;
+	for (size_t k = 1; k <= 4 && i + k <= n; k++) {
+		const std::string &last = tok[i + k - 1];
+		if (!portable_piece_ok(last, k == 1)) return 0;
+		J += last;
+		if (J.size() > 14) return 0;
+		std::string base, sx;
+		size_t used = 0;
+		if (J[J.size() - 1] == '/' && i + k < n) { base = J.substr(0, J.size() - 1); sx = tok[i + k]; used = k + 1; }		// SP9ABC/ P
+		else if (i + k + 1 < n && tok[i + k] == "/") { base = J; sx = tok[i + k + 1]; used = k + 2; }			// SP9ABC / P
+		else if (i + k < n && tok[i + k].size() > 1 && tok[i + k][0] == '/') { base = J; sx = tok[i + k].substr(1); used = k + 1; }	// SP9ABC /P
+		else continue;
+		std::string sfx, tail;
+		if (base.empty() || !split_sfx_end(sx, sfx, tail)) continue;
+		if (base[base.size() - 1] == '/' || base.find("//") != std::string::npos) continue;
+		const std::string call = base + "/" + sfx;
+		if (!callid::is_call_rx(call) || !call_suffix_ok(base)) continue;
+		if (k >= 2 && is_known(J) && !callid::is_call_rx(J)) continue;
+		out.clear();
+		out.push_back(call);
+		if (!tail.empty()) out.push_back(tail);
+		return used;
+	}
+	return 0;
+}
+// one token "SP9ABC/PK" (suffix + stuck K): SP9ABC/P K
+bool portable_glued(const std::string &t, std::vector<std::string> &out)
+{
+	size_t sl = t.rfind('/');
+	if (sl == std::string::npos || sl == 0 || sl + 2 > t.size()) return false;
+	std::string sfx, tail;
+	if (!split_sfx_end(t.substr(sl + 1), sfx, tail) || tail.empty()) return false;
+	const std::string call = t.substr(0, sl) + "/" + sfx;
+	if (!callid::is_call_rx(call)) return false;
+	out.clear(); out.push_back(call); out.push_back(tail);
+	return true;
 }
 
 void apply_call(std::vector<std::string> &t, const std::string &call, size_t &changed)
@@ -1003,6 +1069,12 @@ std::string retro(const std::string &in, const std::string &call)
 	std::vector<std::string> out;
 	for (size_t i = 0; i < n; i++) {
 		std::string a = tok[i];
+		{	// portable / mobile call sign (/P /M /MM /AM /A /QRP): the suffix is searched first, the call sign is put together backwards
+			std::vector<std::string> pj;
+			size_t used = portable_join(tok, i, pj);
+			if (!used && portable_glued(a, pj)) used = 1;
+			if (used) { out.insert(out.end(), pj.begin(), pj.end()); i += used - 1; changed++; continue; }
+		}
 		// a damaged copy of a confirmed call sign (one character wrong, missing or added; the call is there 3+ times, the copy once)
 		if (a.size() >= 5 && !g_conf.count(a) && wc[a] <= 1 && callid::is_call_rx(a)) {
 			std::string fix;

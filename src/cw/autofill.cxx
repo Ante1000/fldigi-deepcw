@@ -145,6 +145,18 @@ static void post(const upd &u)
 		new std::string(u.qth), new std::string(u.rst), new std::string(u.loc));
 }
 
+// my own call sign, also with /P /M ... or a prefix: never taken for the correspondent
+static bool is_mine(const std::string &c, const std::string &my)
+{
+	return !my.empty() && (c == my || callid::same_station(c, my));
+}
+// the suffix after the last slash of a call sign (empty if there is none)
+static std::string call_sfx(const std::string &c)
+{
+	size_t q = c.rfind('/');
+	return q == std::string::npos ? std::string() : c.substr(q + 1);
+}
+
 static bool plausible_call(const std::string &c)
 {
 	// without the cty.dat table nothing is known about the prefixes: everything is plausible
@@ -172,15 +184,15 @@ static void parse()
 	std::vector<std::string> wc = w;
 	if (tail_open && !wc.empty()) wc.pop_back();
 	for (size_t i = 0; i < w.size(); i++) {
-		if (w[i] == "DE" && i + 1 < w.size() && is_call(w[i + 1]) && w[i + 1] != mycall)
+		if (w[i] == "DE" && i + 1 < w.size() && is_call(w[i + 1]) && !is_mine(w[i + 1], mycall))
 			call = w[i + 1];
 		if (w[i] == "CQ") {	// CQ CQ SP9ABC / CQ DX SP9ABC
 			size_t j = i + 1;
 			while (j < w.size() && (w[j] == "CQ" || w[j] == "DX" || w[j] == "TEST")) j++;
-			if (j < w.size() && is_call(w[j]) && w[j] != mycall) call = w[j];
+			if (j < w.size() && is_call(w[j]) && !is_mine(w[j], mycall)) call = w[j];
 		}
 		// glued "CQIK6NHA" -> IK6NHA
-		if (w[i].size() > 4 && w[i].compare(0, 2, "CQ") == 0 && is_call(w[i].substr(2)) && w[i].substr(2) != mycall && call.empty())
+		if (w[i].size() > 4 && w[i].compare(0, 2, "CQ") == 0 && is_call(w[i].substr(2)) && !is_mine(w[i].substr(2), mycall) && call.empty())
 			call = w[i].substr(2);
 		if (i >= wc.size()) continue;
 		if (wc[i] == "NAME" || wc[i] == "OP" || wc[i] == "OPERATOR") {
@@ -224,13 +236,13 @@ static void parse()
 						if (isdigit((unsigned char)buf[k])) dig = true; else if (isalpha((unsigned char)buf[k])) alp = true;
 						if (binfo[k].conf < 0) known = false;
 					}
-					if (dig && alp && known && buf.substr(i, j - i) != mycall)
+					if (dig && alp && known && !is_mine(buf.substr(i, j - i), mycall))
 						toks.push_back(std::vector<callid::cc>(binfo.begin() + i, binfo.begin() + j));
 				}
 				i = j;
 			}
 			std::string voted = callid::vote_call(toks, plausible_call);
-			if (!voted.empty() && voted != mycall && is_call(voted)) { wv.push_back(voted); vote_call = voted; }
+			if (!voted.empty() && !is_mine(voted, mycall) && is_call(voted)) { wv.push_back(voted); vote_call = voted; }
 		}
 		std::string best = callid::best_call(wv, mycall, plausible_call, &sup);
 		if (!vote_call.empty()) {	// the consensus of >= 2 readings with confidence is the evidence itself
@@ -253,7 +265,7 @@ static void parse()
 				if (j.size() > 12) break;
 				std::string c2 = j;
 				if (c2.compare(0, 2, "CQ") == 0 && k == 0 && c2.size() > 4) c2 = c2.substr(2);
-				if (!is_call(c2) || c2 == mycall) continue;
+				if (!is_call(c2) || is_mine(c2, mycall)) continue;
 				bool found = false;
 				for (size_t q = 0; q < cand.size(); q++)
 					if (cand[q].first == c2) { cand[q].second++; found = true; }
@@ -267,6 +279,20 @@ static void parse()
 			}
 		if (!best.empty() && bc >= 2) call = best;
 	}
+	// A portable / mobile call sign (/P /M /MM /AM /A /QRP) is trusted at once: one reception is enough, no DE and no repetition needed.
+	// It is taken when there is no call sign yet or when it is the same station (SP9ABC -> SP9ABC/P).
+	{
+		std::string port;
+		for (size_t i = 0; i < w.size(); i++) {
+			if (i >= wc.size() && tail_open) continue;		// the word is still being received
+			if (w[i].find('/') != std::string::npos && callid::portable_suffix(call_sfx(w[i])) && is_call(w[i]) && !is_mine(w[i], mycall)) port = w[i];
+		}
+		if (!port.empty() && (call.empty() || callid::same_station(call, port))) call = port;
+	}
+	// the fuller call sign stays: SP9ABC/P was found before, now only SP9ABC is read (the same station, the suffix was not repeated)
+	if (!w_call.empty() && !call.empty() && call != w_call && callid::same_station(call, w_call) &&
+	    callid::portable_suffix(call_sfx(w_call)) && call_sfx(call).empty() && call.find('/') == std::string::npos)
+		call = w_call;
 	// Name guess (risky, only a fallback): the call sign was received at least twice but no "NAME/OP/OPERATOR x" was
 	// found - the most frequent first name from names.cxx in the received text is taken (a unique maximum only).
 	if (name.empty() && !call.empty() && !(locked & 2)) {

@@ -34,6 +34,23 @@ bool split_prefix(const std::string &s, std::string &core, std::string &digit, s
 	return true;
 }
 
+bool portable_suffix(const std::string &s)
+{
+	return s == "P" || s == "M" || s == "MM" || s == "AM" || s == "A" || s == "QRP";
+}
+
+std::string base_call(const std::string &call)
+{
+	parts p;
+	if (split_call(call, p) && !p.base.empty()) return p.base;
+	return call;
+}
+
+bool same_station(const std::string &a, const std::string &b)
+{
+	return !a.empty() && !b.empty() && base_call(a) == base_call(b);
+}
+
 static bool suffix_ok(const std::string &b)
 {
 	if (b.empty() || b.size() > 4) return false;
@@ -321,7 +338,7 @@ void collect(const std::vector<std::string> &w, const std::string &mycall, bool 
 			if (k == 3 && j.find('/') == std::string::npos) break;		// 4 pieces only for a broken PREFIX / CALL: EA 8 / DL8E
 			std::string c = j;
 			if (k == 0 && c.size() > 4 && c.compare(0, 2, "CQ") == 0) c = c.substr(2);	// CQIK6NHA
-			if (!is_alnum_str(c) || c == mycall) continue;
+			if (!is_alnum_str(c) || c == mycall || (!mycall.empty() && c.find('/') != std::string::npos && same_station(c, mycall))) continue;	// (also my call with /P)
 			double wt = slot ? 2.0 : 1.0;
 			if (k > 0) wt *= 0.9;			// words joined from pieces
 			if (is_call(c)) {

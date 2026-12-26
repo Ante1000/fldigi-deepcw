@@ -3773,9 +3773,16 @@ void autofill_ui_apply(int mask, std::string *call, std::string *name, std::stri
 	if (!bWF_only) {
 		if ((mask & 1) && inpCall) {
 			std::string pre_name = inpName ? inpName->value() : "", pre_qth = inpQth ? inpQth->value() : "", pre_loc = inpLoc ? inpLoc->value() : "";
+			// the same station with another suffix (SP9ABC -> SP9ABC/P): name, QTH and locator stay as they are
+			const bool same = callid::same_station(inpCall->value(), *call);
 			inpCall->value(call->c_str());
 			inpCall->do_callback();
 			af_note(0);
+			if (same) {
+				if (inpName && pre_name != inpName->value()) inpName->value(pre_name.c_str());
+				if (inpQth && pre_qth != inpQth->value()) inpQth->value(pre_qth.c_str());
+				if (inpLoc && pre_loc != inpLoc->value()) inpLoc->value(pre_loc.c_str());
+			}
 			// the logbook lookup after a new call may have filled name / QTH / locator: that is not the operator's work
 			if (inpName && pre_name != inpName->value()) af_note(1);
 			if (inpQth && pre_qth != inpQth->value()) af_note(2);

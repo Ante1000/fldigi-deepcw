@@ -30,6 +30,12 @@ bool is_call(const std::string &w);
 int prefix_class(const std::string &call);
 // call sign syntax and a prefix that can be heard on the bands (class != 1)
 bool is_call_rx(const std::string &w);
+// The suffix of a portable / mobile call sign that is trusted at once (one reception is enough): P, M, MM, AM, A, QRP.
+bool portable_suffix(const std::string &sfx);
+// the call sign itself without a prefix before the first slash and without a suffix after the last one: "EA8/DL8E/P" -> "DL8E"
+std::string base_call(const std::string &call);
+// the same station: the same base call (SP9ABC and SP9ABC/P, DL8E and EA8/DL8E)
+bool same_station(const std::string &a, const std::string &b);
 // distance between two strings; substitutions between letters with similar Morse code are cheap
 double wdist(const std::string &a, const std::string &b);
 
