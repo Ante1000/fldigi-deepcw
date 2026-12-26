@@ -7,13 +7,10 @@ Unlike the classic decoder, DeepAI does not depend on signal level, squelch or a
 ## Using DeepAI
 
 - **Switch decoder:** click the mode box (CW) to toggle DeepAI / classic decoder. In DeepAI mode the classic-only controls (AFC, SQL, SOM, WPM tracking ...) are greyed out.
-- **Bottom bar:** band filter width BW (25-1000 Hz, optimal 150-200 Hz); transmit WPM (`TX: 25 WPM`); signal bar with `S5 / 8dB` = S report (from the S/N in 500 Hz) / S/N of the dots and dashes against the gaps; check boxes **Auto-fill**, **AI text corr.** and TX level attenuator.
-- **Noise level multiplier** is chosen automatically from BW (k = 1.0 at 150 Hz, 3 at 500 Hz, 4 at 700 Hz, 5 at 1000 Hz). The decode delay is fixed at 1 s.
+- **Bottom bar:** band filter width BW; transmit WPM (`TX: 25 WPM`); signal bar with `S5 / 8dB` = S report (from the S/N in 500 Hz) / S/N of the dots and dashes against the gaps; check boxes **Auto-fill**, **AI text corr.** and TX level attenuator.
 - **Cursor frame** on the waterfall shows the DeepAI band (red side marks, green centre line).
 - **History decoding:** the last 10-180 s of audio (Configure, default 40 s) are kept; double-click a signal on the waterfall to decode its recent past (Alt + double-click inserts a QSY note instead).
 - **Channels viewer:** several signals are decoded at once; its **Auto** squelch only adds a slow correction to the manual setting (raised by channels that decode clear nonsense, lowered when tones are present but nothing is decoded; spill-over of a strong neighbour is only muted).
-- **Ctrl+Q** switches a test display: row `A:` the raw decoder text, row `B:` the same text with the AI text correction.
-- Text of the RX window is started on a new line when the cursor / VFO is moved (more than 15 Hz), after a sign-off (SK, 73, TU, 88, BEST, CUAGN, TNX ...) followed by a pause of 4 s, or by `EE` / `E E`. Call signs are shown in blue bold.
 
 ## Auto-fill (check box in the bottom bar)
 
@@ -27,9 +24,9 @@ Fills the log fields from the received text. Everything is cleared (Op = `OM`) w
 - **QTH:** after `QTH`. **Locator:** after `LOC`, `QRA`, `GRID`, `LOCATOR`, `GL`; the azimuth (Az) is calculated from it, otherwise from the country.
 - Mouse clicks in the RX text: 1st click Call, 2nd Op, 3rd QTH (an `OM` Op counts as empty); the locator is never taken by a click; State / Province and County are active only for USA / Canada and USA / UK.
 
-## AI text corr. (check box in the bottom bar)
+## AI text correction (check box in the bottom bar)
 
-The decoded text is shown at once and corrected afterwards: the text since the cursor / VFO was last moved (max. 600 characters) is re-corrected every 6 words, 2 s after the text stops, when a call sign is confirmed and when the check box is switched on. If more than 40 % of the words would change, the text is left alone (it is not text the corrector understands). The check box also switches on the advanced call identification of Auto-fill.
+The decoded text is shown at once and corrected afterwards and is re-corrected every 6 words, 2 s after the text stops, when a call sign is confirmed and when the check box is switched on. If more than 40 % of the words would change, the text is left alone. The check box also switches on the advanced call identification of Auto-fill.
 
 **Spaces and glued words**
 - Space after `?`, after reports (`599`, `5NN` ...), `73`, `88`, `TU`, `SK`, `BK`, `AR`, `KN` and the other procedural words of the abbreviation list: `FBTU` -> `FB TU`, `599TU73SK` -> `599 TU 73 SK`. Normal CW gluing stays (`VY73`, `RST599`, `UR599`).
