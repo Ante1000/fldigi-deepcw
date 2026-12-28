@@ -605,6 +605,9 @@
         ELEM_(bool, CWspacefix, "CWSPACEFIX",                                           \
               "AI spacing correction of the DeepCW text (join / split words)",          \
               false)                                                                    \
+        ELEM_(bool, CWdeeplex, "CWDEEPLEX",                                              \
+              "DeepAI: word list in the CTC search (prefers readings that spell known words)", \
+              false)                                                                    \
         ELEM_(double, CWsmeterCal, "CWSMETERCAL0",                                       \
               "S-meter calibration of the DeepAI S/N report (dB added before S units)",   \
               0.0)                                                                      \

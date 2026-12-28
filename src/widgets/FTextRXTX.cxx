@@ -35,6 +35,7 @@
 #include <fstream>
 #include <sstream>
 #include <algorithm>
+#include <vector>
 #include <iomanip>
 
 #include <FL/Fl_Tooltip.H>
@@ -215,7 +216,7 @@ Fl_Menu_Item FTextRX::menu[] = {
 FTextRX::FTextRX(int x, int y, int w, int h, const char *l)
         : FTextView(x, y, w, h, l)
 {
-	retro_anchor = 0;
+	retro_anchor = 0; retro_frozen = 0;
 	ab_open = false; ab_anchor = 0;
 	memcpy(menu + RX_MENU_SELECT_ALL, FTextView::menu, (FTextView::menu->size() - 1) * sizeof(*FTextView::menu));
 	context_menu = menu;
@@ -483,7 +484,7 @@ void FTextRX::clear(void)
 	FTextBase::clear();
 	s_text.clear();
 	s_style.clear();
-	retro_anchor = 0;
+	retro_anchor = 0; retro_frozen = 0;
 	ab_open = false; ab_anchor = 0; ab_a.clear();
 	static_cast<MVScrollbar*>(mVScrollBar)->clear();
 }
@@ -562,12 +563,13 @@ void FTextRX::ab_add(const std::string &t)
 
 // AI spacing corr.: re-corrects the received text since the cursor / VFO was last moved (retro_anchor, at most 600 characters).
 // The window never crosses notes (<<...>>) or [hist] markers.
-void FTextRX::retro(const std::string &call)
+void FTextRX::retro(const std::string &call, bool final)
 {
 	if (!progdefaults.CWspacefix) return;
 	int len = tbuf->length();
-	if (len <= 0) { retro_anchor = 0; return; }
+	if (len <= 0) { retro_anchor = 0; retro_frozen = 0; return; }
 	if (retro_anchor > len || retro_anchor < 0) retro_anchor = 0;
+	if (retro_frozen > len || retro_frozen < 0) retro_frozen = 0;
 	int a = retro_anchor;
 	if (len - a > 600) a = len - 600;
 	char *raw = tbuf->text_range(a, len);
@@ -601,8 +603,38 @@ void FTextRX::retro(const std::string &call)
 	while (lead < norm.size() && norm[lead] == ' ') lead++;
 	if (lead) norm.erase(0, lead);
 	if (norm.empty()) return;
-	std::string cor = spacefix::retro(norm, call);
-	if (cor != norm) {
+	// the words before retro_frozen are final (they were read at least one correction ago): only the last words are open
+	size_t frozen_words = 0;
+	if (retro_frozen > a) {
+		size_t off = (size_t)(retro_frozen - a);
+		if (off > s.size()) off = s.size();
+		bool in_w = false;
+		for (size_t i = 0; i < off; i++) {
+			bool sp = s[i] == ' ' || s[i] == '\n';
+			if (!sp && !in_w) { frozen_words++; in_w = true; }
+			else if (sp) in_w = false;
+		}
+		if (in_w) frozen_words--;		// a word cut by the boundary is still open
+	}
+	std::string cor = spacefix::retro(norm, call, frozen_words);
+	const bool changed = cor != norm;
+	{	// the next boundary: all words except the last three (and at least nine letters in them) become final; at a pause all of it
+		std::vector<std::pair<size_t, size_t> > w;		// start, length of the words of cor
+		for (size_t i = 0; i < cor.size(); ) {
+			while (i < cor.size() && cor[i] == ' ') i++;
+			size_t b = i;
+			while (i < cor.size() && cor[i] != ' ') i++;
+			if (i > b) w.push_back(std::make_pair(b, i - b));
+		}
+		size_t open = 0, letters = 0;
+		while (open < w.size() && (open < 3 || letters < 9)) { letters += w[w.size() - 1 - open].second; open++; }
+		const int base = changed ? a : a + (int)lead;
+		int nf = 0;
+		if (final) nf = changed ? a + (int)cor.size() + (trail ? 1 : 0) : len;
+		else if (open < w.size()) nf = base + (int)w[w.size() - open].first;
+		if (nf > retro_frozen) retro_frozen = nf;
+	}
+	if (changed) {
 		if (trail) cor += ' ';
 		tbuf->remove(a, len);
 		sbuf->remove(a, len);
@@ -654,6 +686,7 @@ void FTextRX::retro_mark(void)
 	int len = tbuf->length();
 	if (len > 0 && tbuf->byte_at(len - 1) != '\n') add((unsigned int)'\n', RECV);
 	retro_anchor = tbuf->length();
+	if (retro_frozen > retro_anchor) retro_frozen = retro_anchor;
 }
 
 void FTextRX::query_clear(void)

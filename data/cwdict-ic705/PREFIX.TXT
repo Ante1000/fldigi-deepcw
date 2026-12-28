@@ -1,0 +1,27 @@
+# PREFIKSY znakow: poczatek znaku, 1 do 3 liter lub cyfr. Decyduje najdluzszy pasujacy wpis.
+# Prefiks, ktorego tu nie ma, jest traktowany jako normalny
+# Zwykly tekst, wielkie lub male litery, slowa oddzielone odstepem albo nowa linia.
+# Po znaku # jest komentarz. Nazw [SEKCJI] nie zmieniaj. Zmiany dzialaja po wylaczeniu i wlaczeniu radia.
+
+[NEVER]
+# nigdy nie wystepuja: takie "znaki" sa odrzucane
+# (znaki na Q i na dwie cyfry sa odrzucane zawsze)
+A1 C1 E1 E8 E9 H1 J1 J9 L1 P1 V1 V9 Y1 Z1 Z4 Z5 Z7 Z9 S3 S4 S8 H5 T1 T9 4N
+YZ ZE O2 O3 O4 O5 O6 O7 O8 O9 X1 X2 X3 X4 X5 X6 X7 X8 X9 Y2 Y3 Y4 Y5 Y6 Y7
+Y8 Y9 PK PL PM PN PO VP1 VP3 VP4 VP7 VQ1 VQ2 VQ3 VQ4 VQ5 VQ6 VQ7 VQ8 VR1 VR3
+VR4 VR5 VR6 VR7 VR8 VR9 VS1 VS2 VS3 VS4 VS5 VS6 VS7 VS8 VS9 ZC1 ZC2 ZC3 ZC5
+ZC6 ZC7 ZC8 ZC9 ZD1 ZD2 ZD3 ZD4 ZD5 ZD6
+
+[RARE]
+# przydzielone, ale prawie nieuzywane: licza sie za pol
+D5 5M 6Z BB BC BE BF BK XS 3H 3J 3K 3L 3M 3N 3O 3P 3Q 3R 3S 3T 3U 4Y C7 GA
+GF GG GK GL GY GZ MA MB MF MG MK ML MY MZ 2B 2F 2G 2H 2K 2L 2N 2P 2S 2T 2X
+2Y 2Z ZH ZI ZJ ZN ZO ZQ JB JC 8L JZ HM HN P6 P7 P8 P9 6A 6B 6P 6Q 6R 6S 6T
+6U 6X 7R 8O FI FL FN FQ FU FV FZ TH TQ TV TW VH VM VN VZ
+
+[OK]
+# na pewno uzywane: wygrywaja z krotszym wpisem powyzej
+A8 5O D3 L2 L3 L4 L5 L6 L7 L8 L9 5Q 6O XW RB 9E 9F 5S 6C ZC4 ZD7 ZD8 ZD9 T4
+Z6 O1 S1 U1 U2 U3 U4 U5 U6 U7 U8 U9 GE GX GV GR GO GQ MO MQ MR MV 2O 2Q 2R
+2V 2A 2C 8K 8M FX FW 7A 7B 7C 7D 7E 7F 7G 7H 7I 8A 8B 8C 8D 8E 8F 8G 8H 8I
+YB YC YD YE YF YG YH VK VJ VL VI AX

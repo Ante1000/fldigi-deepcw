@@ -4,6 +4,7 @@
 #include "callid.h"
 #include "names.h"
 #include "spacefix_en.h"
+#include "cwdict_ic705.h"
 #include <algorithm>
 #include <cctype>
 #include <chrono>
@@ -133,7 +134,9 @@ const char *const WORDS[] = {
 };
 
 std::set<std::string> &strong_set() { static std::set<std::string> s; if (s.empty()) for (const char *const *p = STRONG; *p; p++) s.insert(*p); return s; }
-std::set<std::string> &word_set()   { static std::set<std::string> s; if (s.empty()) { for (const char *const *p = WORDS; *p; p++) s.insert(*p); for (const char *const *p = EN_WORDS; *p; p++) s.insert(*p); } return s; }
+std::set<std::string> &word_set()   { static std::set<std::string> s; if (s.empty()) { for (const char *const *p = WORDS; *p; p++) s.insert(*p); for (const char *const *p = EN_WORDS; *p; p++) s.insert(*p);
+		for (const char *const *p = IC_RIG; *p; p++) s.insert(*p); for (const char *const *p = IC_PLACES; *p; p++) s.insert(*p); for (const char *const *p = IC_EN; *p; p++) s.insert(*p); } return s; }
+std::set<std::string> &place_set() { static std::set<std::string> s; if (s.empty()) for (const char *const *p = IC_PLACES; *p; p++) s.insert(*p); return s; }
 
 bool is_alpha(char c) { return c >= 'A' && c <= 'Z'; }
 bool is_digit(char c) { return c >= '0' && c <= '9'; }
@@ -200,6 +203,80 @@ const size_t MAXLEN = 16;
 // Call signs that occur at least twice as whole words in the text being corrected (set by retro()): a glued token is never cut into
 // two different call signs unless one of them is such a confirmed call sign (evidence), see try_split().
 std::set<std::string> g_conf;
+
+// ---- noise: runs of E T I A N M S that are not text ------------------------------------------------------------
+// A weak or empty channel is read as E T I ... : such a run is not text and is hidden by the correction ("PSE KEEE" -> "PSE K").
+// How hard noise is rejected follows by itself (NOISE REJECT "Auto" of the IC-705 decoder): the share of junk words among the received
+// letters is measured over ~20 s; every 5 s the level moves one step: up above 18 % junk, down below 10 % (or when little arrives).
+// Level 1: runs of E T I; 2: also short pieces of E T I A N M S; 3: also any run of 3+ letters of these that is not a word of the lists.
+bool is_stop(const std::string &s);
+int g_noise_up = 0;				// 0: level 2 (normal), 1..2: level 3 (high)
+unsigned g_junk = 0, g_all = 0;
+long long g_noise_checked = 0;
+std::string g_heard_w;
+bool junk_word(const std::string &w)
+{
+	if (w.empty()) return false;
+	for (size_t i = 0; i < w.size(); i++) if (!strchr("ETIANMS", w[i])) return false;
+	return w.size() < 2 || !(is_dictword(w) || is_report(w));
+}
+int noise_lvl() { return g_noise_up ? 3 : 2; }
+// marks of a letter: the noise pieces are made of short letters
+unsigned marks_of(char c)
+{
+	static const char m[] = "24431434243422344331343444";
+	return is_alpha(c) ? (unsigned)(m[c - 'A'] - '0') : 5;
+}
+bool noise_piece(const std::string &s, int more)
+{
+	unsigned sum = 0; bool only = true;
+	for (size_t i = 0; i < s.size(); i++) {
+		unsigned m = marks_of(s[i]); sum += m;
+		if (m > 1 && s[i] != 'I' && !(more && (m == 2 || s[i] == 'S'))) only = false;
+	}
+	const size_t n = s.size();
+	if (more < 2 && n >= 2 && (is_dictword(s) || is_stop(s))) return false;		// IT IS AT MA is text
+	if (more > 1) return only && 2 * sum <= 3 * n && (n < 2 || !(is_dictword(s) || is_report(s)));
+	return only || (more == 1 && n >= 8 && 20 * sum <= 33 * n);
+}
+// removes the noise runs from v[from..]; returns how many words were removed
+size_t hide_noise(std::vector<std::string> &v, size_t from)
+{
+	size_t removed = 0;
+	for (int more = 0; more < noise_lvl(); more++) {
+		size_t i = from;
+		while (i < v.size()) {
+			size_t j = i, count = 0, words = 0;
+			while (j < v.size() && noise_piece(v[j], more) && !is_strong(v[j])) { count += v[j].size(); words++; j++; }
+			bool hide = more > 1 ? count >= 3
+			          : more ? (words >= 3 && 2 * count <= 3 * words) || (words >= 4 && count <= 2 * words)
+			          : count >= 3 && (words >= 2 || count > 4);
+			if (hide && words) { v.erase(v.begin() + i, v.begin() + j); removed += words; }
+			else i = j > i ? j : i + 1;
+		}
+	}
+	// the noise behind the K of an over (PSE KEEE, SP9ABC KTE) or behind TU stays out of the text
+	for (size_t i = from; i < v.size(); i++) {
+		const std::string &t = v[i];
+		if (t.size() >= 4 && t[0] == 'K') {
+			bool all = true;
+			for (size_t q = 1; q < t.size(); q++) if (!strchr("ETI", t[q])) all = false;
+			if (all && !is_dictword(t)) { v[i] = "K"; removed++; }
+		}
+	}
+	return removed;
+}
+// a damaged copy of a call sign that was received several times (OE6W for OE6JTD): at most one wrong character and the rest only lost
+bool damaged_copy(const std::string &w, const std::string &c)
+{
+	const size_t k = w.size(), len = c.size();
+	if (k < 4 || k > len + 1) return false;
+	size_t a = 0, b = 0;
+	while (a < k && a < len && w[a] == c[a]) a++;
+	while (b < k - a && b < len - a && w[k - 1 - b] == c[len - 1 - b]) b++;
+	if (a + b < 3 || (a + b == len && w[k - 1] != 'K') || 2 * (a + b) < len) return false;
+	return k - a - b <= 1 && len - a - b <= 3;
+}
 std::set<std::string> g_seen;	// the whole words of the text being corrected (a piece that occurs as a word elsewhere in the text is accepted: RAM)
 bool plain_call(const std::string &p) { return p.size() >= 4 && is_callsign(p) && !is_strong(p) && !is_report(p); }
 
@@ -601,12 +678,12 @@ bool portable_glued(const std::string &t, std::vector<std::string> &out)
 	return true;
 }
 
-void apply_call(std::vector<std::string> &t, const std::string &call, size_t &changed)
+void apply_call(std::vector<std::string> &t, const std::string &call, size_t &changed, size_t from = 0)
 {
 	// a confirmed call sign that is split over 2..4 words: "DL 8 E" -> "DL8E", "EA8 DL8E" -> "EA8/DL8E" (a missing slash too)
 	std::string flat = call;
 	flat.erase(std::remove(flat.begin(), flat.end(), '/'), flat.end());
-	for (size_t i = 0; i < t.size(); i++) {
+	for (size_t i = from; i < t.size(); i++) {
 		if (t[i] == call) continue;
 		for (size_t len = 2; len <= 4 && i + len <= t.size(); len++) {
 			std::string j;
@@ -618,7 +695,7 @@ void apply_call(std::vector<std::string> &t, const std::string &call, size_t &ch
 		}
 	}
 	// ... or glued to a keyword: "DEDL8E" -> "DE DL8E", "DL8EK" stays (it is a call sign itself)
-	for (size_t i = 0; i < t.size(); i++) {
+	for (size_t i = from; i < t.size(); i++) {
 		size_t k = t[i].find(call);
 		if (k == std::string::npos || t[i] == call) continue;
 		std::string before = t[i].substr(0, k), after = t[i].substr(k + call.size());
@@ -1039,7 +1116,7 @@ bool edit1(const std::string &a, const std::string &b)
 }
 }	// namespace
 
-std::string retro(const std::string &in, const std::string &call)
+std::string retro(const std::string &in, const std::string &call, size_t frozen)
 {
 	std::vector<std::string> tok;
 	{
@@ -1051,6 +1128,7 @@ std::string retro(const std::string &in, const std::string &call)
 	}
 	size_t n = tok.size(), changed = 0;
 	if (n == 0) return in;
+	if (frozen > n) frozen = n;
 	// how often the same call sign can be built from short pieces (evidence for the join)
 	std::map<std::string, int> runcnt;
 	for (size_t i = 0; i < n; i++) {
@@ -1067,7 +1145,8 @@ std::string retro(const std::string &in, const std::string &call)
 	for (std::map<std::string, int>::const_iterator it = wc.begin(); it != wc.end(); ++it) if (it->second >= 2) g_conf.insert(it->first);
 	if (call.size() >= 4) g_conf.insert(call);
 	std::vector<std::string> out;
-	for (size_t i = 0; i < n; i++) {
+	for (size_t i = 0; i < frozen; i++) out.push_back(tok[i]);	// final text: it is not read again
+	for (size_t i = frozen; i < n; i++) {
 		std::string a = tok[i];
 		{	// portable / mobile call sign (/P /M /MM /AM /A /QRP): the suffix is searched first, the call sign is put together backwards
 			std::vector<std::string> pj;
@@ -1076,10 +1155,10 @@ std::string retro(const std::string &in, const std::string &call)
 			if (used) { out.insert(out.end(), pj.begin(), pj.end()); i += used - 1; changed++; continue; }
 		}
 		// a damaged copy of a confirmed call sign (one character wrong, missing or added; the call is there 3+ times, the copy once)
-		if (a.size() >= 5 && !g_conf.count(a) && wc[a] <= 1 && callid::is_call_rx(a)) {
+		if (a.size() >= 4 && !g_conf.count(a) && wc[a] <= 1 && callid::is_call_rx(a)) {
 			std::string fix;
 			for (std::set<std::string>::const_iterator it = g_conf.begin(); it != g_conf.end(); ++it)
-				if (wc[*it] >= 3 && edit1(a, *it)) { fix = *it; break; }
+				if ((a.size() >= 5 && wc[*it] >= 3 && edit1(a, *it)) || (wc[*it] >= 2 && damaged_copy(a, *it))) { fix = *it; break; }
 			if (!fix.empty()) { out.push_back(fix); changed++; continue; }
 		}
 		// a confirmed call sign with its first character lost, glued to garbage: SZ8HZ8EYP (IZ8EYP) -> SZ8H IZ8EYP
@@ -1149,17 +1228,60 @@ std::string retro(const std::string &in, const std::string &call)
 		if (!parts.empty()) { out.insert(out.end(), parts.begin(), parts.end()); changed++; continue; }
 		out.push_back(a);
 	}
-	if (call.size() >= 4) apply_call(out, call, changed);
-	for (size_t i = 0; i < out.size(); i++) {
+	if (call.size() >= 4) apply_call(out, call, changed, frozen);
+	size_t hidden = hide_noise(out, frozen);
+	for (size_t i = frozen; i < out.size(); i++) {
 		std::vector<std::string> before(out.begin() + (i > 6 ? i - 6 : 0), out.begin() + i);
 		std::string f = typo_fix(out[i], before);
 		if (f != out[i]) { out[i] = f; changed++; }
 	}
 	// control condition: when most of the text would change, it is not text we understand
-	if (n >= 6 && changed * 5 > n * 2) return in;
+	if (n - frozen >= 6 && changed * 5 > (n - frozen) * 2) return in;
+	(void)hidden;
 	std::string r;
 	for (size_t i = 0; i < out.size(); i++) { if (i) r += ' '; r += out[i]; }
 	return r;
+}
+
+std::vector<std::string> lexicon()
+{
+	std::set<std::string> s;
+	for (std::set<std::string>::const_iterator it = word_set().begin(); it != word_set().end(); ++it) s.insert(*it);
+	for (std::set<std::string>::const_iterator it = strong_set().begin(); it != strong_set().end(); ++it) s.insert(*it);
+	std::vector<std::string> nm; names::all(nm);
+	for (size_t i = 0; i < nm.size(); i++) s.insert(nm[i]);
+	s.insert("K"); s.insert("R");
+	std::vector<std::string> v;
+	for (std::set<std::string>::const_iterator it = s.begin(); it != s.end(); ++it) {
+		bool ok = !it->empty();
+		for (size_t i = 0; i < it->size(); i++) if (!is_alnum((*it)[i])) ok = false;
+		if (ok && it->size() <= 18) v.push_back(*it);
+	}
+	return v;
+}
+bool is_place(const std::string &w) { return place_set().count(w) != 0; }
+bool is_known_word(const std::string &w) { return is_dictword(w); }
+
+int noise_level() { return noise_lvl(); }
+// the share of junk words among the received letters (E T I A N M S ... that are not words of the lists) over ~20 s decides
+void heard(const std::string &text, long long now_ms)
+{
+	for (size_t i = 0; i <= text.size(); i++) {
+		char c = i < text.size() ? text[i] : ' ';
+		if (c != ' ' && c != '\n') { if (g_heard_w.size() < 24) g_heard_w += c; continue; }
+		if (g_heard_w.empty()) continue;
+		g_all += (unsigned)g_heard_w.size() * 16;
+		if (junk_word(g_heard_w)) g_junk += (unsigned)g_heard_w.size() * 16;
+		g_heard_w.clear();
+	}
+	if (!g_noise_checked) g_noise_checked = now_ms;
+	if (now_ms - g_noise_checked < 5000) return;
+	g_noise_checked = now_ms;
+	const bool busy = g_all >= 6 * 16;
+	if (busy && 100 * g_junk > 18 * g_all) { if (g_noise_up < 2) g_noise_up++; }
+	else if (!busy || 100 * g_junk < 10 * g_all) { if (g_noise_up) g_noise_up--; }
+	g_junk -= g_junk / 4;
+	g_all -= g_all / 4;
 }
 
 std::string flush()

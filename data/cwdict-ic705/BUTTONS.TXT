@@ -1,0 +1,13 @@
+# GUZIKI NADAJACE: NAPIS=TEKST. Zmiana tutaj albo w radiu (krotkie dotkniecie guzika).
+# * znak korespondenta  & jego imie (bez imienia: OM)  ! jego QTH  # raport
+# @ Twoj znak  $ Twoje imie  % Twoje QTH
+# Tekst do 57 znakow: litery bez polskich, cyfry, spacja oraz / ? . , - = ' : ^
+# CQ i pola znaku, imienia i QTH sa w programie; linia CQ= CALL= NAME= albo QTH= je zastepuje.
+RST=* DE @ UR # # K
+INFO=NAME $ QTH % K
+73=* DE @ TU 73 SK
+# Guziki pod MORE (kolejno: gora lewy, gora prawy, dol lewy, dol prawy), napis do 5 znakow
+AGN?=PSE AGN AGN K
+QRZ?=QRZ? DE @ K
+QSL=* DE @ R R QSL TNX K
+RIG=RIG IC705 K

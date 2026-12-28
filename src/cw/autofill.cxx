@@ -37,7 +37,7 @@ static long long hold_until = 0;	// QSY button: ignore frequency changes until t
 static bool rebase = false;		// ... and take the new frequency as reference afterwards
 static std::string buf;			// received text (upper case)
 static std::vector<callid::cc> binfo;	// per character of 'buf': confidence + alternatives (conf < 0: not known)
-static std::string w_call, w_name, w_qth, w_rst, w_loc;	// what has been written to the fields
+static std::string w_call, w_name, w_qth, w_rst, w_loc, w_rin;	// what has been written to the fields
 static bool snr_reset_flag = false;
 static int locked = 0;			// fields edited by the operator (mask like upd::mask): left alone
 
@@ -124,6 +124,79 @@ static bool is_word(const std::string &w, size_t lo, size_t hi)
 	return true;
 }
 
+
+// ---- report received (RST In) -------------------------------------------------------------------------------------
+// 599, 5NN, 5N9 ... at the start of w; asked: after RST, UR ..., where E is 5 and A is 1 as well. Unannounced only 5x9.
+static bool rst3(const std::string &w, bool asked, std::string &r)
+{
+	if (w.size() < 3) return false;
+	int digits = w[0] == 'E' && w[1] == 'N' && w[2] == 'N';		// EEE, EAN are noise
+	r.clear();
+	for (int i = 0; i < 3; i++) {
+		char c = w[i];
+		digits += isdigit((unsigned char)c) ? 1 : 0;
+		char x = c == 'N' ? '9' : asked && c == 'E' ? '5' : asked && c == 'A' ? '1' : c;
+		if (x < '1' || x > '9') return false;
+		r += x;
+	}
+	if (!digits) return false;
+	return asked ? r[0] >= '3' && r[0] <= '5' : r[0] == '5' && r[2] == '9';
+}
+static std::string find_rst_in(const std::vector<std::string> &w, bool tail_open)
+{
+	std::string rst;
+	bool expect = false;
+	int asked_n = 0;
+	for (size_t i = 0; i < w.size(); i++) {
+		if (tail_open && i + 1 == w.size()) break;		// the word is still being received
+		const std::string &cur = w[i];
+		const std::string p = i > 0 ? w[i - 1] : "", p1 = i > 1 ? w[i - 2] : "";
+		bool asked = expect;
+		const std::string a = p == "IS" ? p1 : p;
+		if (a == "RPRT" || a == "REPORT") asked = true;
+		std::string ww = cur;
+		if (ww.size() > 5 && ww.compare(0, 3, "RST") == 0) { ww = ww.substr(3); asked = true; }
+		else if (ww.size() > 4 && ww.compare(0, 2, "UR") == 0) { ww = ww.substr(2); asked = true; }
+		const bool kw = cur == "RST" || cur == "UR" || cur == "RPRT" || cur == "REPORT";
+		bool other = !asked && (p == "NR" || p == "PWR" || p == "POWER" || p == "RIG" || p == "WX" || p == "TEMP" || p == "AGE" || p == "ANT");
+		bool ok = false;
+		std::string r;
+		if (!kw && !other && !ww.empty()) {
+			const size_t n = ww.size();
+			if (asked && ww == "5C") ok = rst3("5NN", true, r);
+			else if (n == 3) ok = rst3(ww, asked, r);
+			else if (n <= 2) {						// 5 NN, 5 N N
+				std::string t = (n + p.size() < 3 && !p.empty()) ? p1 + p : p;
+				t += ww;
+				ok = t.size() == 3 && rst3(t, asked_n > 0, r);
+				asked = asked_n > 0;
+			} else if (n <= 8 && rst3(ww, asked, r)) {			// 5NN5NN, 599/599, 5NNTU, 5NNK
+				std::string e = ww.substr(3), again;
+				if (!e.empty() && e[0] == '/') e = e.substr(1);
+				ok = (rst3(e, asked, again) && e.size() == 3) || e == "TU" || e == "K" || e == "BK" || e == "NAME";
+			}
+		}
+		if (ok && !(!asked && (!rst.empty() || (r[1] != '9' && p != cur))) && r != rst) rst = r;
+		if (kw) { expect = true; asked_n = 3; }
+		else if (cur == "IS" || cur == "=") {}
+		else { expect = false; if (asked_n) asked_n--; }
+	}
+	return rst;
+}
+// a word sent twice without a gap ("SANOKSANOK"): one half
+static std::string unhalve(const std::string &w)
+{
+	size_t n = w.size();
+	if (n >= 6 && !(n & 1) && w.compare(0, n / 2, w, n / 2, n / 2) == 0) return w.substr(0, n / 2);
+	return w;
+}
+// "TNX PETER", "GE DR PETER": a listed first name after these words
+static bool soft_word(const std::string &w)
+{
+	static const std::set<std::string> s = { "TU", "TNX", "TKS", "DR", "GE", "GM", "GA", "GN", "FB", "HI", "OK", "R" };
+	return s.count(w) != 0;
+}
+
 static std::vector<std::string> split(const std::string &s)
 {
 	std::vector<std::string> v;
@@ -136,13 +209,13 @@ static std::vector<std::string> split(const std::string &s)
 	return v;
 }
 
-struct upd { int mask; std::string call, name, qth, rst, loc; };
+struct upd { int mask; std::string call, name, qth, rst, loc, rin; };
 
 // ui glue lives in fl_digi.cxx
 static void post(const upd &u)
 {
 	REQ(&autofill_ui_apply, u.mask, new std::string(u.call), new std::string(u.name),
-		new std::string(u.qth), new std::string(u.rst), new std::string(u.loc));
+		new std::string(u.qth), new std::string(u.rst), new std::string(u.loc), new std::string(u.rin));
 }
 
 // my own call sign, also with /P /M ... or a prefix: never taken for the correspondent
@@ -177,7 +250,7 @@ static void parse()
 		if (!fw.empty()) w = fw;
 	}
 	const bool tail_open = !buf.empty() && buf[buf.size() - 1] != ' ';	// the last word is still being received
-	std::string call, name, qth, loc;
+	std::string call, name, qth, loc, soft_name;
 	std::string mycall;
 	for (size_t i = 0; i < progdefaults.myCall.size(); i++)
 		mycall += (char)toupper((unsigned char)progdefaults.myCall[i]);
@@ -198,7 +271,20 @@ static void parse()
 		if (wc[i] == "NAME" || wc[i] == "OP" || wc[i] == "OPERATOR") {
 			size_t j = i + 1;
 			while (j < wc.size() && (wc[j] == "IS" || wc[j] == "=")) j++;
-			if (j < wc.size() && is_word(wc[j], 2, 12)) name = wc[j];
+			if (j < wc.size()) {
+				const std::string c = unhalve(wc[j]);			// SANOKSANOK -> SANOK
+				if (is_word(c, 2, 12)) {
+					// a word of the QSO language (OP AT WORK) is a name only when it is sent twice; a name in pieces (PET ER) is joined
+					const bool plain_word = spacefix::is_known_word(c) && !names::is_name(c);
+					if (!plain_word || (j + 1 < wc.size() && wc[j + 1] == wc[j])) name = c;
+					if (!names::is_name(c) && j + 1 < wc.size() && names::is_name(c + wc[j + 1])) name = c + wc[j + 1];
+				}
+			}
+		}
+		if (soft_word(wc[i]) && soft_name.empty()) {			// TNX PETER, GE DR PETER: only a listed name
+			size_t j = i + 1;
+			while (j < wc.size() && soft_word(wc[j])) j++;
+			if (j < wc.size() && wc[j].size() >= 4 && names::is_name(wc[j])) soft_name = wc[j];
 		}
 		if (wc[i] == "LOC" || wc[i] == "QRA" || wc[i] == "GRID" || wc[i] == "LOCATOR" || wc[i] == "LOC:" || wc[i] == "GL") {
 			size_t j = i + 1;
@@ -208,12 +294,30 @@ static void parse()
 		if (wc[i] == "QTH") {
 			size_t j = i + 1;
 			while (j < wc.size() && (wc[j] == "IS" || wc[j] == "HR" || wc[j] == "=")) j++;
-			if (j < wc.size() && is_word(wc[j], 2, 15)) {
-				qth = wc[j];
-				if (j + 1 < wc.size() && is_word(wc[j + 1], 2, 15)) qth += " " + wc[j + 1];
+			if (j < wc.size()) {
+				const std::string c = unhalve(wc[j]);
+				size_t k = j + 1;					// the word after the place
+				if (is_loc(c)) loc = c;					// QTH JO90
+				else if (c.size() == 2 && is_word(c, 2, 2) && j + 1 < wc.size() && is_word(wc[j + 1], 3, 15)) {
+					qth = c + " " + wc[j + 1]; k = j + 2;		// ST MALO, LA ROCHELLE
+				} else if (!spacefix::is_place(c) && j + 1 < wc.size() && spacefix::is_place(c + wc[j + 1])) {
+					qth = c + wc[j + 1]; k = j + 2;			// WARSZA WA (a place in pieces)
+				} else if (is_word(c, 2, 15) || spacefix::is_place(c)) {
+					qth = c;
+					if (!spacefix::is_place(c) && k < wc.size() && is_word(wc[k], 2, 15) && !is_loc(wc[k])) { qth += " " + wc[k]; k++; }
+				}
+				if (!qth.empty() && k < wc.size() && is_loc(wc[k])) loc = wc[k];	// QTH WARSZAWA KO02
 			}
 		}
 	}
+	// a locator that is sent twice counts without a keyword
+	if (loc.empty()) {
+		for (size_t i = 0; i < wc.size() && loc.empty(); i++) {
+			if (!is_loc(wc[i])) continue;
+			for (size_t k = i + 1; k < wc.size(); k++) if (wc[k] == wc[i]) { loc = wc[i]; break; }
+		}
+	}
+	const std::string rin = find_rst_in(wc, false);
 	// Advanced identification: several (differently, erroneously decoded) readings of the call sign are compared with
 	// the typical CW decoding errors (callid.cxx); the best supported reading wins over the first guess.
 	if (progdefaults.CWspacefix) {	// "AI text corr."
@@ -293,6 +397,11 @@ static void parse()
 	if (!w_call.empty() && !call.empty() && call != w_call && callid::same_station(call, w_call) &&
 	    callid::portable_suffix(call_sfx(w_call)) && call_sfx(call).empty() && call.find('/') == std::string::npos)
 		call = w_call;
+	if (name.empty() && !soft_name.empty()) {			// a listed name after TNX / DR / GE (not my own)
+		std::string my;
+		for (size_t i = 0; i < progdefaults.myName.size(); i++) my += (char)toupper((unsigned char)progdefaults.myName[i]);
+		if (soft_name != my) name = soft_name;
+	}
 	// Name guess (risky, only a fallback): the call sign was received at least twice but no "NAME/OP/OPERATOR x" was
 	// found - the most frequent first name from names.cxx in the received text is taken (a unique maximum only).
 	if (name.empty() && !call.empty() && !(locked & 2)) {
@@ -310,6 +419,7 @@ static void parse()
 	if (!name.empty() && name != w_name && !(locked & 2)) { u.mask |= 2; u.name = w_name = name; }
 	if (!qth.empty() && qth != w_qth && !(locked & 4)) { u.mask |= 4; u.qth = w_qth = qth; }
 	if (!loc.empty() && loc != w_loc && !(locked & 16)) { u.mask |= 16; u.loc = w_loc = loc; }
+	if (!rin.empty() && rin != w_rin && !(locked & 32)) { u.mask |= 32; u.rin = w_rin = rin; }
 	if (u.mask) post(u);
 }
 
@@ -325,7 +435,8 @@ static void clear_written_locked()
 	if (!w_qth.empty() && !(locked & 4)) u.mask |= 4;
 	if (!w_rst.empty() && !(locked & 8)) u.mask |= 8;
 	if (!w_loc.empty() && !(locked & 16)) u.mask |= 16;
-	w_call.clear(); w_name.clear(); w_qth.clear(); w_rst.clear(); w_loc.clear();
+	if (!w_rin.empty() && !(locked & 32)) u.mask |= 32;
+	w_call.clear(); w_name.clear(); w_qth.clear(); w_rst.clear(); w_loc.clear(); w_rin.clear();
 	if (!(locked & 2)) u.mask |= 2;	// the operator field goes back to "OM" (unless the operator typed a name)
 	locked = 0;			// another station: what the operator typed belongs to the previous one, the auto-fill may write again
 	post(u);
@@ -436,7 +547,7 @@ bool qsy_recent()
 void reset_state()
 {
 	std::lock_guard<std::mutex> g(mx);
-	w_call.clear(); w_name.clear(); w_qth.clear(); w_rst.clear(); w_loc.clear();
+	w_call.clear(); w_name.clear(); w_qth.clear(); w_rst.clear(); w_loc.clear(); w_rin.clear();
 	locked = 0;
 	have_ref = false;
 	buf.clear(); binfo.clear();

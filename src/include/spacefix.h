@@ -15,7 +15,15 @@ bool enabled();
 std::string process(const std::string &in);
 void reset();
 // corrects the tail of the text already shown (all of it at once, with 3-word joins and an optional confirmed call sign)
-std::string retro(const std::string &in, const std::string &call);
+// 'frozen': the first words of the text are final (read long ago): they are kept as they are
+std::string retro(const std::string &in, const std::string &call, size_t frozen = 0);
+// NOISE REJECT (automatic): feed the received text with the time in ms; noise runs (E T I A N M S ...) are hidden by retro()
+void heard(const std::string &text, long long now_ms);
+int noise_level();	// 2 normal, 3 high
+// every word of the lists (upper case): the word list for the neural decoder's search (DeepCW lexicon)
+std::vector<std::string> lexicon();
+bool is_place(const std::string &w);
+bool is_known_word(const std::string &w);	// a word of the lists (abbreviations, English words, names ...)	// a place name from the place list (QTH recognition)
 std::string flush();	// releases the words that are held back
 
 // pure functions, used by the tests

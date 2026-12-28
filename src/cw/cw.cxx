@@ -1059,6 +1059,11 @@ void cw::deepcw_feed(const double *buf, int len)
 	const int dl = 1;
 	dcw->set_gate_db(0);
 	dcw->set_delay(dl);
+	{	// word list in the CTC search (bottom bar "Lexicon", off by default)
+		static bool lex_loaded = false;
+		if (progdefaults.CWdeeplex && !lex_loaded) { dcw->set_lexicon(spacefix::lexicon()); lex_loaded = true; }
+		dcw->set_lexicon_weight(progdefaults.CWdeeplex ? 1.0 : 0.0);
+	}
 	dcw->set_noise_scale(nk);	// k adapts to the BW: 0.2 (25 Hz) ... 1.0 (150 Hz) ... 5.0 (1000 Hz)
 	if (deepcw_ab_on && !progdefaults.CWdeepcw) { deepcw_ab_on = false; deepcw_ab_ui(false); }
 	{	// test mode (Ctrl+Q): raw text (row A) and the text with the AI text correction (row B) in the RX window
@@ -1210,12 +1215,14 @@ ab_normal:
 		static int words = 0;
 		static long long last_ms = 0;
 		long long nowt = bf_now_ms();
+		spacefix::heard(txt, nowt);		// the automatic noise rejection follows the share of junk words
 		if (!txt.empty()) {
 			for (size_t q = 0; q < txt.size(); q++) if (txt[q] == ' ') words++;
 			last_ms = nowt;
 			REQ(rx_mark_calls);
 		}
-		if (words >= 6 || (words > 0 && last_ms && nowt - last_ms > 2000)) { words = 0; last_ms = 0; REQ(rx_retro, new std::string()); }
+		if (words > 0 && last_ms && nowt - last_ms > 2000) { words = 0; last_ms = 0; REQ(rx_retro_final, new std::string()); }	// pause: the text is final
+		else if (words >= 6) { words = 0; REQ(rx_retro, new std::string()); }
 	}
 }
 

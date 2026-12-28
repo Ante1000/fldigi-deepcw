@@ -8,6 +8,7 @@
 namespace names {
 
 bool is_name(const std::string &w);
+void all(std::vector<std::string> &out);	// every listed name
 
 // The most probable first name of the other station: the name that occurs most often among 'words' (upper case words of the
 // received text). Names shorter than 3 letters, ROGER (a CW procedure word), my own name and the words in 'skip' are ignored.

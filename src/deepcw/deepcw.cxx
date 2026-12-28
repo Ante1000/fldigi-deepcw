@@ -25,6 +25,8 @@
 #include <sstream>
 #include <thread>
 #include <vector>
+#include <memory>
+#include <atomic>
 
 #ifdef _WIN32
 #  include <windows.h>
@@ -343,6 +345,43 @@ static bool element_snr_calc(const std::deque<float> &fine, double ebw, double &
 	return false;
 }
 
+
+// ---------------------------------------------------------------- lexicon (word list) for the CTC search
+// The beam search below prefers readings that spell words of the word list (abbreviations, ham words, names ...): where two
+// readings of one letter are nearly as probable, the one that makes a known word wins. Call signs and reports get a smaller
+// bonus; everything else is not penalised. Weight 0 switches it off (plain best-path decoding).
+struct lexicon {
+	std::vector<std::string> words;		// sorted
+	bool has(const std::string &w) const { return std::binary_search(words.begin(), words.end(), w); }
+	bool prefix(const std::string &p) const
+	{
+		std::vector<std::string>::const_iterator it = std::lower_bound(words.begin(), words.end(), p);
+		return it != words.end() && it->compare(0, p.size(), p) == 0;
+	}
+};
+std::mutex g_lex_mx;
+std::shared_ptr<const lexicon> g_lex;
+std::atomic<double> g_lex_w(getenv("DEEPCW_LEX") ? atof(getenv("DEEPCW_LEX")) : 0.0);
+
+// shape of a call sign: 1-3 characters, one digit, 1-4 letters (the prefix with a digit already counts as one)
+bool call_shape(const std::string &w)
+{
+	if (w.size() < 4 || w.size() > 7) return false;
+	size_t d = std::string::npos;
+	for (size_t i = 0; i < w.size(); i++) if (w[i] >= '0' && w[i] <= '9') { if (d != std::string::npos && i != d + 1) return false; d = i; }
+	if (d == std::string::npos || d == 0 || d + 1 >= w.size()) return false;
+	for (size_t i = d + 1; i < w.size(); i++) if (w[i] < 'A' || w[i] > 'Z') return false;
+	return true;
+}
+// bonus (nats) of a finished word
+double word_bonus(const lexicon &lx, const std::string &w)
+{
+	if (w.size() < 2) return (w == "K" || w == "R") ? 0.5 : 0.0;
+	if (lx.has(w)) return 2.0;
+	if (call_shape(w)) return 1.0;
+	return 0.0;
+}
+
 // ---------------------------------------------------------------- stitcher
 struct span { int ch; int start, end; };
 
@@ -385,7 +424,7 @@ public:
 	{
 		row_base = 0; sums.clear(); weights.clear();
 		covered_end = frozen_end = committed_end = 0;
-		prev_symbol = 0; blank_frames = 0; has_committed = false;
+		prev_symbol = 0; blank_frames = 0; has_committed = false; word_tail.clear();
 	}
 
 	// Text is committed once it is 'sec' seconds old (1..4): longer = fewer word-space errors, more delay.
@@ -468,6 +507,8 @@ public:
 		if (committed_count > 0) {
 			std::vector<span> head(spans.begin(), spans.begin() + committed_count);
 			committed = to_lane_text(head, starts_word, sc, start_frame);
+			if (committed.prepend_space) word_tail.clear();
+			for (size_t q = 0; q < committed.text.size(); q++) { if (committed.text[q] == ' ') word_tail.clear(); else if (word_tail.size() < 30) word_tail += committed.text[q]; }
 			has_committed = true;
 			committed_end = spans[committed_count - 1].end + 1;
 			prev_symbol = 1;
@@ -483,7 +524,7 @@ public:
 		int ps = prev_symbol, bf = blank_frames;
 		int frame = committed_end;
 		while (frame < release_end) {
-			if (argmax[frame - start_frame] == space_index) { ps = 2; bf = 0; }
+			if (argmax[frame - start_frame] == space_index) { ps = 2; bf = 0; word_tail.clear(); }
 			else bf++;
 			frame++;
 		}
@@ -550,6 +591,12 @@ private:
 			argmax[f] = best;
 		}
 		std::vector<int> idx(argmax);
+		{
+			std::shared_ptr<const lexicon> lx;
+			{ std::lock_guard<std::mutex> g(g_lex_mx); lx = g_lex; }
+			const double lw = g_lex_w.load();
+			if (lw > 0 && lx && !lx->words.empty()) { std::vector<int> bidx; if (beam_decode(scores, bidx, *lx, lw)) idx = bidx; }
+		}
 		if (space_index >= 0) {
 			int previous = (prev_symbol == 1) ? -2 : (prev_symbol == 2 ? space_index : -1);
 			int f = 0;
@@ -576,6 +623,107 @@ private:
 			spans.push_back(s);
 			active = (int)spans.size() - 1;
 		}
+	}
+
+
+	// ---- best-path decoding with a word list: a beam of hypotheses (CTC label paths); finished words of the list and the
+	// prefixes of them earn a bonus. Returns the label of every frame (blank / character / space), like the arg-max path.
+	struct hyp {
+		float score; int parent, label, last, blank_run;
+		std::string txt;			// characters of the current word (the committed part first)
+		bool in_word_boundary_ok;		// a non-space character has been output before
+		std::string key;
+	};
+	bool beam_decode(const std::vector<float> &scores, std::vector<int> &idx, const lexicon &lx, double w)
+	{
+		const int C = class_count;
+		const int F = (int)(scores.size() / C);
+		idx.assign(F, blank);
+		if (F == 0) return true;
+		const int BEAM = 16;
+		hyp h0;
+		h0.score = 0; h0.parent = -1; h0.label = blank;
+		h0.last = (prev_symbol == 1) ? -2 : (prev_symbol == 2 ? space_index : -1);
+		h0.blank_run = blank_frames;
+		h0.txt = word_tail;
+		h0.in_word_boundary_ok = (prev_symbol == 1);
+		std::vector<std::vector<std::pair<int, int> > > bp((size_t)F);	// per frame: (parent index, label) of the beam entries
+		std::vector<hyp> cur(1, h0), nxt;
+		for (int f = 0; f < F; f++) {
+			const float *lp = &scores[(size_t)f * C];
+			// the characters worth trying: the best ones, not much less probable than the best
+			int cand[5], nc = 0;
+			float bestc = -1e30f;
+			for (int c = 0; c < C; c++) if (c != blank && c < (int)m.chars.size() && lp[c] > bestc) bestc = lp[c];
+			for (int k = 0; k < 4; k++) {
+				int bi = -1; float bv = -1e30f;
+				for (int c = 0; c < C; c++) {
+					if (c == blank || c >= (int)m.chars.size()) continue;
+					bool used = false; for (int q = 0; q < nc; q++) if (cand[q] == c) used = true;
+					if (!used && lp[c] > bv) { bv = lp[c]; bi = c; }
+				}
+				if (bi < 0 || bv < bestc - 5.0f || bv < -9.0f) break;
+				cand[nc++] = bi;
+			}
+			nxt.clear();
+			std::vector<std::pair<int, int> > parents;
+			for (size_t hi = 0; hi < cur.size(); hi++) {
+				const hyp &h = cur[hi];
+				// blank
+				{
+					hyp n = h; n.score = h.score + lp[blank]; n.label = blank; n.last = blank; n.blank_run = h.blank_run + 1;
+					n.parent = (int)hi; nxt.push_back(n);
+				}
+				for (int q = 0; q < nc; q++) {
+					const int c = cand[q];
+					hyp n = h; n.parent = (int)hi; n.label = c; n.score = h.score + lp[c];
+					if (c == h.last) {		// the same character goes on
+						n.blank_run = 0; nxt.push_back(n); continue;
+					}
+					n.last = c; 
+					const bool sp = is_space(c);
+					if (sp) {
+						if (h.txt.empty() && !h.in_word_boundary_ok) { n.blank_run = 0; nxt.push_back(n); continue; }
+						n.score += (float)(w * word_bonus(lx, h.txt));
+						n.txt.clear(); n.in_word_boundary_ok = false; n.blank_run = 0;
+						nxt.push_back(n); continue;
+					}
+					// a new character; after a long blank the word has ended
+					if (h.blank_run >= word_boundary_frames && h.in_word_boundary_ok && !h.txt.empty()) {
+						n.score += (float)(w * word_bonus(lx, h.txt));
+						n.txt.clear();
+					}
+					n.txt += m.chars[c];
+					n.in_word_boundary_ok = true; n.blank_run = 0;
+					if (lx.prefix(n.txt)) n.score += (float)(w * 0.3);
+					nxt.push_back(n);
+				}
+			}
+			// merge equal hypotheses (same word, same state) and keep the best BEAM of them
+			for (size_t i = 0; i < nxt.size(); i++) {
+				nxt[i].key = nxt[i].txt; nxt[i].key += (char)(nxt[i].last + 3); nxt[i].key += (char)std::min(nxt[i].blank_run, word_boundary_frames + 1);
+				nxt[i].key += (char)(nxt[i].in_word_boundary_ok ? 1 : 0);
+			}
+			std::sort(nxt.begin(), nxt.end(), [](const hyp &a, const hyp &b) { return a.score > b.score; });
+			cur.clear();
+			std::vector<std::string> seen;
+			for (size_t i = 0; i < nxt.size() && (int)cur.size() < BEAM; i++) {
+				bool dup = false;
+				for (size_t q = 0; q < seen.size(); q++) if (seen[q] == nxt[i].key) { dup = true; break; }
+				if (dup) continue;
+				seen.push_back(nxt[i].key);
+				cur.push_back(nxt[i]);
+			}
+			bp[f].resize(cur.size());
+			for (size_t i = 0; i < cur.size(); i++) bp[f][i] = std::make_pair(cur[i].parent, cur[i].label);
+			for (size_t i = 0; i < cur.size(); i++) cur[i].parent = (int)i;	// parent index of the next frame: this beam entry
+			// (the next frame's hypotheses take 'parent' = index in 'cur')
+		}
+		int best = 0;
+		for (size_t i = 1; i < cur.size(); i++) if (cur[i].score > cur[best].score) best = (int)i;
+		int bi = best;
+		for (int f = F - 1; f >= 0; f--) { idx[f] = bp[f][bi].second; bi = bp[f][bi].first; if (bi < 0) bi = 0; }
+		return true;
 	}
 
 	std::vector<float> read_scores(int start_frame, int end_frame)
@@ -619,6 +767,7 @@ private:
 	int prev_symbol;			// 0 none, 1 char, 2 space
 	int blank_frames;
 	bool has_committed;
+	std::string word_tail;		// letters of the word that is not finished yet (committed part)
 };
 
 // ---------------------------------------------------------------- ONNX runtime (dynamic)
@@ -931,6 +1080,16 @@ void engine::set_delay(int seconds)
 	}
 }
 
+void engine::set_lexicon(const std::vector<std::string> &w)
+{
+	std::shared_ptr<lexicon> lx(new lexicon);
+	lx->words = w;
+	std::sort(lx->words.begin(), lx->words.end());
+	lx->words.erase(std::unique(lx->words.begin(), lx->words.end()), lx->words.end());
+	std::lock_guard<std::mutex> g(g_lex_mx);
+	g_lex = lx;
+}
+void engine::set_lexicon_weight(double w) { g_lex_w = w < 0 ? 0 : (w > 6 ? 6 : w); }
 void engine::set_gate_db(double db) { p->gate_db_a = db < 0 ? 0 : (db > 40 ? 40 : db); }
 void engine::set_noise_scale(double k) { p->noise_scale_a = k < 0.1 ? 0.1 : (k > 6 ? 6 : k); }
 

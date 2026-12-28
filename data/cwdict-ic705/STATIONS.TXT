@@ -1,0 +1,5 @@
+# TWOI STALI KORESPONDENCI: ZNAK;IMIE;QTH  (jedna stacja w wierszu, do ok. 300 stacji)
+# Gdy radio rozpozna taki znak, wpisze imie i QTH stad, a znak latwiej odczyta w szumie.
+# Imie do 12 znakow, QTH do 24, bez polskich liter. Wiersz przykladowy: stacja centrali ARRL w USA.
+
+W1AW;ARRL HQ;NEWINGTON CT

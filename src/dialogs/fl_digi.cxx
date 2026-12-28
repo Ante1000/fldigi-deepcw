@@ -3635,6 +3635,7 @@ Fl_Input2* log_fields[] = {
 
 Fl_Check_Button *btnAutoFill = (Fl_Check_Button *)0;
 Fl_Check_Button *btnSpaceFix = (Fl_Check_Button *)0;
+Fl_Check_Button *btnLex = (Fl_Check_Button *)0;
 Fl_Box *SnBox = (Fl_Box *)0;
 Fl_Box *CtyWarn = (Fl_Box *)0;		// small red "cty.dat missing" at the right of the signal bar (DeepAI bar)
 void cty_warn_update();			// fl_digi_main.cxx
@@ -3693,8 +3694,8 @@ void az_from_country();
 // ---- fields edited by the operator: the auto-fill leaves them alone -------------------------------------------------
 // af_written: what the auto-fill (or the logbook lookup that follows a new call) put into the field; af_seen: the last value
 // seen by af_watch. A field that changes to something else than that is the operator's (typed or clicked in the RX text).
-static std::string af_written[5], af_seen[5];
-static const int af_masks[5] = { 1, 2, 4, 8, 16 };		// call, name, QTH, outgoing RST, locator
+static std::string af_written[6], af_seen[6];
+static const int af_masks[6] = { 1, 2, 4, 8, 16, 32 };		// call, name, QTH, outgoing RST, locator, received RST
 static Fl_Input2 *af_widget(int i)
 {
 	switch (i) {
@@ -3702,13 +3703,14 @@ static Fl_Input2 *af_widget(int i)
 	case 1: return inpName;
 	case 2: return inpQth;
 	case 3: return inpRstOut;
+	case 5: return inpRstIn;
 	default: return inpLoc;
 	}
 }
 static std::string af_default(int i)
 {
 	if (i == 1) return "OM";
-	if (i == 3) return progdefaults.RSTdefault ? "599" : "";
+	if (i == 3 || i == 5) return progdefaults.RSTdefault ? "599" : "";
 	return "";
 }
 static void af_note(int i)
@@ -3718,14 +3720,14 @@ static void af_note(int i)
 }
 static void af_ui_reset()
 {
-	for (int i = 0; i < 5; i++) af_written[i].clear();
+	for (int i = 0; i < 6; i++) af_written[i].clear();
 }
 static void af_watch(void *)
 {
 	Fl::repeat_timeout(0.25, af_watch);
 	cty_warn_update();
 	if (bWF_only) return;
-	for (int i = 0; i < 5; i++) {
+	for (int i = 0; i < 6; i++) {
 		Fl_Input2 *w = af_widget(i);
 		if (!w) continue;
 		std::string cur = w->value();
@@ -3766,9 +3768,15 @@ void rx_retro(std::string *call)
 	delete call;
 }
 
+void rx_retro_final(std::string *call)
+{
+	if (ReceiveText) ReceiveText->retro(*call, true);
+	delete call;
+}
+
 void cb_country(Fl_Widget *w, void*);
 
-void autofill_ui_apply(int mask, std::string *call, std::string *name, std::string *qth, std::string *rst, std::string *loc)
+void autofill_ui_apply(int mask, std::string *call, std::string *name, std::string *qth, std::string *rst, std::string *loc, std::string *rin)
 {
 	if (!bWF_only) {
 		if ((mask & 1) && inpCall) {
@@ -3821,7 +3829,13 @@ void autofill_ui_apply(int mask, std::string *call, std::string *name, std::stri
 			af_note(3);
 		}
 	}
-	delete call; delete name; delete qth; delete rst; delete loc;
+	if (mask & 32) {
+		Fl_Input2 *f[] = { inpRstIn, inpRstIn1, inpRstIn2, inpRstIn3, inpRstIn4 };
+		const char *v = rin->empty() ? (progdefaults.RSTdefault ? "599" : "") : rin->c_str();
+		for (size_t i = 0; i < sizeof(f) / sizeof(f[0]); i++) if (f[i]) { f[i]->value(v); f[i]->redraw(); }
+		af_note(5);
+	}
+	delete call; delete name; delete qth; delete rst; delete loc; delete rin;
 }
 
 void cb_btnAutoFill(Fl_Widget *w, void *)
@@ -3829,6 +3843,13 @@ void cb_btnAutoFill(Fl_Widget *w, void *)
 	progdefaults.CWautofill = ((Fl_Check_Button *)w)->value();
 	progdefaults.changed = true;
 	autofill::enable(progdefaults.CWautofill);
+	restoreFocus();
+}
+
+void cb_btnLex(Fl_Widget *w, void *)
+{
+	progdefaults.CWdeeplex = ((Fl_Check_Button *)w)->value();
+	progdefaults.changed = true;		// cw::deepcw_feed passes the setting to the decoder
 	restoreFocus();
 }
 
@@ -9600,6 +9621,7 @@ static void deepcw_ui_set_mode(trx_mode id)
 		cws_group->resize(cws_group->x(), cws_group->y(), cws_group->w() + d, cws_group->h());
 		btnAutoFill->position(btnAutoFill->x() + d, btnAutoFill->y());
 		if (btnSpaceFix) btnSpaceFix->position(btnSpaceFix->x() + d, btnSpaceFix->y());
+		if (btnLex) btnLex->position(btnLex->x() + d, btnLex->y());
 		cntTxLevel->position(cntTxLevel->x() + d, cntTxLevel->y());
 		Fl_Widget *wg = WARNstatus->parent()->parent();
 		wg->position(wg->x() + d, wg->y());

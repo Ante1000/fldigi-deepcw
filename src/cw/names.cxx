@@ -1,5 +1,6 @@
 #include <config.h>
 #include "names.h"
+#include "cwdict_ic705.h"
 #include <map>
 #include <set>
 
@@ -42,8 +43,14 @@ static const char *const NAMES[] = {
 static const std::set<std::string> &name_set()
 {
 	static std::set<std::string> s;
-	if (s.empty()) for (const char *const *p = NAMES; *p; p++) s.insert(*p);
+	if (s.empty()) { for (const char *const *p = NAMES; *p; p++) s.insert(*p); for (const char *const *p = IC_NAMES; *p; p++) s.insert(*p); }
 	return s;
+}
+
+void all(std::vector<std::string> &out)
+{
+	for (const char *const *p = NAMES; *p; p++) out.push_back(*p);
+	for (const char *const *p = IC_NAMES; *p; p++) out.push_back(*p);
 }
 
 bool is_name(const std::string &w) { return name_set().count(w) != 0; }

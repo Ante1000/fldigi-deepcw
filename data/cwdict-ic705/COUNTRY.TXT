@@ -1,0 +1,325 @@
+# KRAJ: prefiksy. Zakres SN-SR oznacza SN SO SP SQ SR. Decyduje najdluzszy pasujacy prefiks. Gwiazdka to dowolna litera.
+# Wedlug listy cty.dat (AD1C, country-files.com). Mozna poprawiac i dopisywac; nazwa do 14 znakow.
+Afghanistan: T6 YA
+African Italy: IG9 IH9
+Agalega & St. : 3B6 3B7
+Aland I.: OF0 OG0 OH0 OI0
+Alaska: AL KL NL WL
+Albania: ZA
+Algeria: 7R 7T-7Y
+American Samoa: AH8 KH8 NH8 WH8
+Amsterdam & St: FT0Z FT1Z FT2Z FT3Z FT4Z FT5Z FT6Z FT7Z FT8Z
+Andaman & Nico: VU4
+Andorra: C3
+Angola: D2 D3
+Anguilla: VP2E
+Annobon I.: 3C0
+Antarctica: 3Y AX0 VI0 VK0 ZL5 ZM5 ZS7 AY1Z AY2Z AY3Z AY4Z AY5Z AY6Z AY7Z AY8Z AY9Z FT0Y FT1Y FT2Y FT3Y FT4Y FT5Y FT6Y FT7Y FT8Y LU1Z LU2Z LU3Z LU4Z LU5Z LU6Z LU7Z LU8Z LU9Z
+Antigua & Barb: V2
+Argentina: AY AZ L1-L9 LO-LW
+Armenia: EK
+Aruba: P4
+Ascension I.: ZD8
+Australia: AX VI-VL
+Austria: OE
+Aves I.: 4M0 YV0 YW0 YX0 YY0
+Azerbaijan: 4J 4K
+Azores: CU CQ1 CQ8 CR1 CR2 CR8 CS4 CS8 CT8
+Bahamas: C6
+Bahrain: A9
+Baker & Howlan: AH1 KH1 NH1 WH1
+Balearic I.: AM6 AN6 AO6 EA6 EB6 EC6 ED6 EE6 EF6 EG6 EH6
+Banaba I.: T33
+Bangladesh: S2 S3
+Barbados: 8P
+Belarus: EU-EW
+Belgium: ON-OT
+Belize: V3
+Benin: TY
+Bermuda: VP9
+Bhutan: A5
+Bolivia: CP
+Bonaire: PJ4
+Bosnia-Herz.: E7
+Botswana: 8O A2
+Brazil: PP-PY ZV-ZZ
+Brit.Virgin I.: VP2V
+Brunei Darussa: V8
+Bulgaria: LZ
+Burkina Faso: XT
+Burundi: 9U
+Cambodia: XU
+Cameroon: TJ
+Canada: CF CG CJ CK VA-VC VE VG VX XL XM CH1 CH2 CI0-CI2 CY1 CY2 CZ0-CZ2 VD1 VD2 VF1 VF2 VO1 VO2 VY0-VY2 VY9 XJ1 XJ2 XK0-XK2 XN1 XN2 XO0-XO2
+Canary I.: AM8 AN8 AO8 EA8 EB8 EC8 ED8 EE8 EF8 EG8 EH8
+Cape Verde: D4
+Cayman I.: ZF
+Central Africa: TL
+Central Kiriba: T31
+Ceuta & Melill: AM9 AN9 AO9 EA9 EB9 EC9 ED9 EE9 EF9 EG9 EH9
+Chad: TT
+Chagos I.: VQ9
+Chatham I.: ZL7 ZM7
+Chile: 3G CA-CE XQ XR
+China: 3H-3U B0-B9 BA BD BG-BJ BL BT BY BZ XS
+Christmas I.: AX9X VI9X VK9X VZ9X
+Cocos (Keeling: AX9C AX9Y VI9C VI9Y VK9C VK9Y VZ9Y
+Cocos I.: TE9 TI9
+Colombia: 5J 5K HJ HK
+Comoros: D6
+Congo: TN0-TN9
+Corsica: TK
+Costa Rica: TE TI
+Cote d'Ivoire: TU0-TU9
+Crete: J49 SV9 SW9 SX9 SY9 SZ9
+Croatia: 9A
+Crozet I.: FT0W FT4W FT5W FT8W
+Cuba: CL CM CO T4
+Curacao: PJ2
+Cyprus: 5B C4 H2 P3
+Czech Republic: OK OL
+DPR of Korea: P5-P9
+DR Congo: 9O-9T
+Denmark: 5P 5Q OU OV OZ
+Desecheo I.: KP5 NP5 WP5
+Djibouti: J2
+Dodecanese: J45 SV5 SW5 SX5 SY5 SZ5
+Dominica: J7
+Dominican Rep.: HI
+East Malaysia: 9M6 9M8 9W6 9W8
+Easter I.: 3G0 CA0 CB0 CC0 CD0 CE0 XQ0 XR0
+Eastern Kiriba: T32
+Ecuador: HC HD
+Egypt: 6A 6B SS SU
+El Salvador: HU YS
+England: G M 2E
+Equatorial Gui: 3C
+Eritrea: E3
+Estonia: ES
+Eswatini: 3DA
+Ethiopia: 9E 9F ET
+Falkland I.: VP8
+Faroe I.: OW OY
+Fernando de No: PP0F PP0R PQ0F PQ0R PR0F PR0R PS0F PS0R PT0F PT0R PU0F PU0R PV0F PV0R PW0F PW0R PX0F PX0R PY0F PY0R PY0Z ZV0F ZV0R ZW0F ZW0R ZX0F ZX0R ZY0F ZY0R ZY0Z ZZ0F ZZ0R
+Fiji: 3D2
+Finland: OF-OJ
+France: F HW-HY TH TM TO-TQ TV TX
+Franz Josef La: RI1F
+French Guiana: FY
+French Polynes: FO
+Gabon: TR
+Galapagos I.: HC8 HD8
+Georgia: 4L
+Germany: DA-DR Y2-Y9
+Ghana: 9G
+Gibraltar: ZB ZG
+Glorioso I.: FT0G FT1G FT2G FT3G FT4G FT5G FT6G FT7G FT8G FT9G
+Greece: J4 SV-SZ
+Greenland: OX XP
+Grenada: J3
+Guadeloupe: FG
+Guam: AH2 KH2 NH2 WH2
+Guantanamo Bay: KG4
+Guatemala: TD TG
+Guernsey: 2U GP GU MP MU
+Guinea: 3X
+Guinea-Bissau: J5
+Guyana: 8R
+Haiti: 4V HH
+Hawaii: AH6 AH7 KH6 KH7 NH6 NH7 WH6 WH7
+Honduras: HQ HR
+Hong Kong: VR
+Hungary: HA HG
+Iceland: TF
+India: 8T-8Y AT-AW VT-VW
+Indonesia: 7A-7I 8A-8I PK-PO YB-YH
+Iran: 9B-9D EP EQ
+Iraq: YI HN0-HN9
+Ireland: EI EJ
+Isle of Man: 2D GD GT MD MT
+Israel: 4X 4Z
+Italy: I
+Jamaica: 6Y
+Jan Mayen: JX
+Japan: 7J-7N 8J-8N JA JE-JS
+Jersey: 2J GH GJ MH MJ
+Johnston I.: AH3 KH3 NH3 WH3
+Jordan: JY
+Juan Fernandez: 3G0Z CA0Z CB0Z CC0Z CD0Z CE0I CE0Z XQ0Z XR0Z
+Juan de Nova, : FT0E FT0J FT1E FT1J FT2E FT2J FT3E FT3J FT4E FT4J FT6E FT6J FT7E FT7J FT8E FT8J FT9E FT9J
+Kaliningrad: R2F R2K RA2 U2F U2K UA2 UB2 UC2 UD2 UE2 UF2 UG2 UH2 UI2 RC2F RC2K RD2F RD2K RE2F RE2K RF2F RF2K RG2F RG2K RJ2F RJ2K RK2F RK2K RL2F RL2K RM2F RM2K RN2F RN2K RO2F RO2K RQ2F RQ2K RT2F RT2K RU2F RU2K RV2F RV2K RW2F RW2K RX2F RX2K RY2F RY2K RZ2F RZ2K
+Kazakhstan: UN-UQ
+Kenya: 5Y 5Z
+Kerguelen I.: FT0X FT2X FT4X FT5X FT8X
+Kermadec I.: ZL8 ZM8
+Kosovo: Z6
+Kure I.: AH7K KH7K NH7K WH7K
+Kuwait: 9K NLD
+Kyrgyzstan: EX
+Lakshadweep I.: VU7
+Laos: XW
+Latvia: YL
+Lebanon: OD
+Lesotho: 7P
+Liberia: 5L 5M 6Z A8 D5 EL
+Libya: 5A
+Liechtenstein: HB0 HE0
+Lithuania: LY
+Luxembourg: LX
+Macao: XX9
+Madagascar: 5R 5S 6X
+Madeira I.: CQ2 CQ3 CQ9 CR3 CR9 CS3 CS9 CT3 CT9
+Malawi: 7Q
+Maldives: 8Q
+Mali: TZ
+Malpelo I.: HJ0M HK0M
+Malta: 9H
+Mariana I.: AH0 KH0 NH0 WH0
+Market Reef: OJ0
+Marshall I.: V7
+Martinique: FM
+Mauritania: 5T
+Mauritius: 3B8
+Mayotte: FH
+Mellish Reef: AX9M VI9M VK9M VZ9M
+Mexico: 4A-4C 6D-6J XA-XI
+Micronesia: V6
+Midway I.: AH4 KH4 NH4 WH4
+Moldova: ER
+Monaco: 3A
+Mongolia: JT-JV
+Montenegro: 4O
+Montserrat: VP2M
+Morocco: 5C-5G CN
+Mozambique: C8 C9
+Myanmar: XY XZ
+N. Ireland: 2I GI GN MI MN
+N. Macedonia: Z3
+N.Z. Subantarc: ZL9
+Namibia: V5
+Nauru: C2
+Navassa I.: KP1 NP1 WP1
+Nepal: 9N
+Netherlands: PA-PI
+New Caledonia: FK
+New Zealand: ZK-ZM ZL50
+Nicaragua: H6 H7 HT YN
+Niger: 5U
+Nigeria: 5N 5O
+Niue: E6
+Norfolk I.: AX9 VI9 VK9
+Norway: LA-LN
+Ogasawara: JD1
+Oman: A4
+Pakistan: 6P-6S AP-AS
+Palau: T8
+Palestine: E4
+Palmyra & Jarv: AH5 KH5 NH5 WH5
+Panama: 3E 3F H3 H8 H9 HO HP
+Papua New Guin: P2
+Paraguay: ZP
+Peru: 4T OA-OC
+Philippines: 4D-4I DU-DZ
+Pitcairn I.: VP6
+Poland: 3Z HF SN-SR
+Portugal: CQ-CT
+Pr. Edward & M: ZR8 ZS8 ZT8 ZU8
+Pratas I.: BM9P BN9P BO9P BP9P BQ9P BU9P BV9P BW9P BX9P
+Puerto Rico: KP3 KP4 NP3 NP4 WP3 WP4
+Qatar: A7
+Reunion I.: FR
+Revillagigedo: 4A4 4B4 4C4 6D4 6E4 6F4 6G4 6H4 6I4 6J4 XA4 XB4 XC4 XD4 XE4 XF4 XG4 XH4 XI4
+Rodriguez I.: 3B9
+Romania: YO-YR
+Russia (AS): R0 R8 R9 U0 U8 U9 R*0 R*8 R*9 U*0 U*8 U*9
+Russia (EU): R U R8F R8G R8X R9F R9G R9X U8F U8G U8X U9F U9G U9X R*8F R*8G R*8X R*9F R*9G R*9X U*8F U*8G U*8X U*9F U*9G U*9X
+Rwanda: 9X
+S.M.O. Malta: 1A
+Saba & St. Eus: PJ5 PJ6
+Sable I.: CY0
+Samoa: 5W
+San Andres & P: 5J0 5K0 HJ0 HK0
+San Felix & Sa: 3G0X CA0X CB0X CC0X CD0X CE0X XQ0X XR0X
+San Marino: T7
+Sao Tome & Pri: S9
+Sardinia: IM0 IS0 IW0U-IW0Z
+Saudi Arabia: 7Z 8Z HZ
+Scotland: 2A 2M GM GS MA MM MS
+Senegal: 6V 6W
+Serbia: YT YU
+Seychelles: S7
+Sicily: IB9 ID9 IE9 IF9 II9 IJ9 IO9 IP9 IQ9 IR9 IT9 IU9 IW9 IY9
+Sierra Leone: 9L
+Singapore: 9V S6
+Sint Maarten: PJ0 PJ7 PJ8
+Slovakia: OM
+Slovenia: S5
+Solomon I.: H4
+Somalia: 6O T5
+South Africa: H5 S4 S8 V9 ZR-ZU
+South Cook I.: E5
+South Georgia : VP0G
+South Korea: 6K-6N D7-D9 DS DT HL KL9K
+South Sandwich: VP0S
+South Shetland: CE9 XR9
+South Sudan: Z8
+Spain: AM-AO EA-EH
+Spratly I.: 9M0 BM9S BN9S BO9S BP9S BQ9S BU9S BV9S BW9S BX9S
+Sri Lanka: 4P-4S
+St. Barthelemy: FJ
+St. Helena: ZD7
+St. Kitts & Ne: V4
+St. Lucia: J6
+St. Martin: FS
+St. Paul I.: CY9
+St. Peter & St: PP0S PQ0S PR0S PS0S PT0S PU0S PV0S PW0S PX0S PY0S ZV0S ZW0S ZX0S ZY0S ZZ0S
+St. Pierre & M: FP
+St. Vincent: J8
+Sudan: 6T 6U ST
+Suriname: PZ
+Svalbard: JW
+Sweden: 7S 8S SA-SM
+Switzerland: HB HE
+Syria: 6C YK
+Taiwan: BM-BQ BU-BX
+Tajikistan: EY
+Tanzania: 5H 5I
+Temotu Provinc: H40
+Thailand: E2 HS
+The Gambia: C5
+Timor - Leste: 4W
+Togo: 5V
+Tokelau I.: ZK3
+Tonga: A3
+Trindade & Mar: PP0T PQ0T PR0T PS0T PT0T PU0T PV0T PW0T PX0T PY0T ZV0T ZW0T ZX0T ZY0T ZZ0T
+Trinidad: 9Y 9Z
+Tristan da Cun: ZD9
+Tromelin I.: FT0T FT1T FT2T FT3T FT4T FT5T FT6T FT7T FT8T FT9T
+Tunisia: 3V TS
+Turkey: TA-TC YM
+Turkmenistan: EZ
+Turks & Caicos: VP5 VQ5
+Tuvalu: T2
+UAE: A6
+UK Bases Cypru: ZC4
+US Virgin I.: KP2 NP2 WP2
+USA: K N W AA-AG AI-AK
+Uganda: 5X
+Ukraine: EM-EO U5 UR-UZ
+Uruguay: CV-CX
+Uzbekistan: UJ-UM
+Vanuatu: YJ
+Vatican City: HV
+Venezuela: 4M YV-YY
+Vietnam: 3W XV
+Wake I.: AH9 KH9 NH9 WH9
+Wales: 2W GC GW MC MW
+Wallis & Futun: FW TW
+West Malaysia: 9M 9W
+Western Kiriba: T30
+Western Sahara: S0
+Willis I.: AX9W AX9Z VI9W VI9Z VK9W VK9Z VZ9W
+Yemen: 7O
+Zambia: 9I 9J
+Zimbabwe: Z2
+United Nations: 4U

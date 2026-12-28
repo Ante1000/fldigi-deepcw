@@ -7,11 +7,12 @@ Unlike the classic decoder, DeepAI does not depend on signal level, squelch or a
 ## Using DeepAI
 
 - **Switch decoder:** click the mode box (CW) to toggle DeepAI / classic decoder. In DeepAI mode the classic-only controls (AFC, SQL, SOM, WPM tracking ...) are greyed out.
-- **Bottom bar:** band filter width BW (25-1000 Hz, optimal 150-200 Hz); transmit WPM (`TX: 25 WPM`); signal bar with `S5 / 8dB` = S report (from the S/N in 500 Hz) / S/N of the dots and dashes against the gaps; check boxes **Auto-fill**, **AI text corr.** and TX level attenuator.
+- **Bottom bar:** band filter width BW (25-1000 Hz, optimal 150-200 Hz); transmit WPM (`TX: 25 WPM`); signal bar with `S5 / 8dB` = S report (from the S/N in 500 Hz) / S/N of the dots and dashes against the gaps; check boxes **Auto-fill**, **AI text corr.**, **Lexicon** and TX level attenuator.
 - **Noise level multiplier** is chosen automatically from BW (k = 1.0 at 150 Hz, 3 at 500 Hz, 4 at 700 Hz, 5 at 1000 Hz). The decode delay is fixed at 1 s.
 - **Cursor frame** on the waterfall shows the DeepAI band (red side marks, green centre line).
 - **History decoding:** the last 10-180 s of audio (Configure, default 40 s) are kept; double-click a signal on the waterfall to decode its recent past (Alt + double-click inserts a QSY note instead).
 - **Channels viewer:** several signals are decoded at once; its **Auto** squelch only adds a slow correction to the manual setting (raised by channels that decode clear nonsense, lowered when tones are present but nothing is decoded; spill-over of a strong neighbour is only muted).
+- **Lexicon** (experimental, off by default): the decoder's search prefers readings that spell words of the word list (abbreviations, ham words, names, places); call signs and reports are not penalised. On the test recordings it did not improve the result.
 - **Ctrl+Q** switches a test display: row `A:` the raw decoder text, row `B:` the same text with the AI text correction.
 - Text of the RX window is started on a new line when the cursor / VFO is moved (more than 15 Hz), after a sign-off (SK, 73, TU, 88, BEST, CUAGN, TNX ...) followed by a pause of 4 s, or by `EE` / `E E`. Call signs are shown in blue bold.
 
@@ -23,13 +24,14 @@ Fills the log fields from the received text. Everything is cleared (Op = `OM`) w
 - **Call:** the correspondent's call sign, not your own (also not with /P, /M ...). The best-supported reading wins over the first one: several differently decoded copies are aligned and every character is decided by the decoder's confidence and its alternatives, taking typical CW errors into account (E/T lost or added, 5/H, 6/B, K/NT ...). Prefixes must exist (cty.dat) and must not be groups that never appear on the air.
 - **PREFIX/CALL** (`EA8/DL8E`, `SP/DL8E`, `F7/DL8E`): the call and the country of the prefix are taken when the slash is confirmed (twice, or after DE / CQ).
 - **Portable / mobile suffix** (`/P`, `/M`, `/MM`, `/AM`, `/A`, `/QRP`): trusted at once, one reception is enough. The same station with and without the suffix (`SP9ABC`, `SP9ABC/P`) is one station: name and QTH stay, the fuller call is kept.
-- **Op (name):** after `NAME`, `OP`, `OPERATOR`. If there is none and the call was received twice, the most frequent first name of the text is taken (unique maximum only).
-- **QTH:** after `QTH`. **Locator:** after `LOC`, `QRA`, `GRID`, `LOCATOR`, `GL`; the azimuth (Az) is calculated from it, otherwise from the country.
+- **In:** the received report: `599`, `5NN`, `57N`, `5 N N`, `5NN5NN`, `599/599`, `5NN TU` after `RST`, `UR`, `RPRT` (`E` counts as 5 and `A` as 1 there); without such a word only `5x9`, and a report that is sent twice. Not after `NR`, `PWR`, `RIG`, `WX`, `TEMP`, `AGE`, `ANT`.
+- **Op (name):** after `NAME`, `OP`, `OPERATOR`; a word of the QSO language (`OP AT WORK`) only when it is sent twice; a name in pieces is joined (`PET ER`), a word sent twice without a gap is halved (`SANOKSANOK`). Also a listed name (4+ letters, not your own) after `TNX`, `DR`, `GE`, `GM`... If there is none and the call was received twice, the most frequent first name of the text is taken (unique maximum only).
+- **QTH:** after `QTH`: a place of the list, a name in pieces (`WARSZA WA`), two-word names (`ST MALO`, `LA ROCHELLE`); a locator after it is taken too. **Locator:** after `LOC`, `QRA`, `GRID`, `LOCATOR`, `GL`, or when the same locator is sent twice; the azimuth (Az) is calculated from it, otherwise from the country.
 - Mouse clicks in the RX text: 1st click Call, 2nd Op, 3rd QTH (an `OM` Op counts as empty); the locator is never taken by a click; State / Province and County are active only for USA / Canada and USA / UK.
 
 ## AI text corr. (check box in the bottom bar)
 
-The decoded text is shown at once and corrected afterwards: the text since the cursor / VFO was last moved (max. 600 characters) is re-corrected every 6 words, 2 s after the text stops, when a call sign is confirmed and when the check box is switched on. If more than 40 % of the words would change, the text is left alone (it is not text the corrector understands). The check box also switches on the advanced call identification of Auto-fill.
+The decoded text is shown at once and corrected afterwards: the text since the cursor / VFO was last moved (max. 600 characters) is re-corrected every 6 words, 2 s after the text stops, when a call sign is confirmed and when the check box is switched on. Text that has been read is not read again: only the last words (at least 3 words and 9 letters) stay open; after a pause everything is final. If more than 40 % of the words would change, the text is left alone (it is not text the corrector understands). The check box also switches on the advanced call identification of Auto-fill.
 
 **Spaces and glued words**
 - Space after `?`, after reports (`599`, `5NN` ...), `73`, `88`, `TU`, `SK`, `BK`, `AR`, `KN` and the other procedural words of the abbreviation list: `FBTU` -> `FB TU`, `599TU73SK` -> `599 TU 73 SK`. Normal CW gluing stays (`VY73`, `RST599`, `UR599`).
@@ -46,10 +48,14 @@ The decoded text is shown at once and corrected afterwards: the text since the c
 - A confirmed call sign (received twice) glued to garbage is cut out, and a damaged copy of it (one character wrong, 3+ good copies) is repaired. A token is never cut into two different call signs unless one of them is confirmed; two reports or keywords win over a call-like piece.
 - Calls are shown in blue bold.
 
+**Noise and damaged copies**
+- Runs of `E`, `T`, `I`, `A`, `N`, `M`, `S` that the decoder makes of noise are removed (`PSE KEEE` -> `PSE K`, `K E E T T A` -> `K`); real words made of these letters (`IT IS AT MA`) stay. The strictness follows the share of such junk in the last 20 s (automatic).
+- A damaged copy of a confirmed call (`OE6W` for `OE6JTD`: most of the call, one wrong character at most) is replaced by the call.
+
 **Spelling**
 - Only careful typo correction of ham jargon (equipment makers, abbreviations). Ordinary English words are not changed without context.
 
-Vocabulary: CW abbreviations, Q-codes, reports, ham words by topic, an English word list and first names (`src/cw/spacefix.cxx`, `src/cw/names.cxx`, `src/include/spacefix_en.h`).
+Vocabulary: CW abbreviations, Q-codes, reports, ham words by topic, an English word list, first names and places (`src/cw/spacefix.cxx`, `src/cw/names.cxx`, `src/include/spacefix_en.h`, `src/include/cwdict_ic705.h`); the lists of the IC-705 CW decoder project are kept in [`data/cwdict-ic705`](data/cwdict-ic705).
 
 ## Original Fldigi README
 

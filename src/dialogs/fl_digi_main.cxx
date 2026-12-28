@@ -393,8 +393,15 @@ void create_status_group ( int X, int Y, int W, int Hstatus)
 		btnSpaceFix->callback(cb_btnSpaceFix);
 		btnSpaceFix->tooltip(_("AI text correction of the DeepAI text:\n- joins split words (C Q, DL 8E) and splits glued ones (CQRFES11DE, DEF6ABC)\n  when the pieces are call signs, reports or CW abbreviations,\n- corrects the last fragment afterwards (every 6 words, after the call sign is found),\n- finds the call sign from several differently decoded readings,\n- call signs are shown in dark blue bold.\nOther text is left untouched."));
 
+		btnLex = new Fl_Check_Button(rightof(btnSpaceFix), Y, 62, Hstatus, _("Lexicon"));
+		btnLex->down_box(FL_DOWN_BOX);
+		btnLex->labelsize(FL_NORMAL_SIZE);
+		btnLex->value(progdefaults.CWdeeplex);
+		btnLex->callback(cb_btnLex);
+		btnLex->tooltip(_("Lexicon: the neural decoder prefers the readings that spell words of the word list\n(abbreviations, ham words, names, places); call signs and reports are not penalised.\nExperimental: on the test recordings it did not improve the result, so it is off by default."));
+
 		cntTxLevel = new Fl_Counter2(
-			rightof(btnSpaceFix), Y,
+			rightof(btnLex), Y,
 			bwCounter, Hstatus, "");
 		cntTxLevel->minimum(-30);
 		cntTxLevel->maximum(0);
