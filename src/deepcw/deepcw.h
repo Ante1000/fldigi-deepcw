@@ -39,9 +39,6 @@ public:
 
 	// Noise level multiplier of the input normalisation (0.2..5, default 1 = estimated level).
 	void set_noise_scale(double k);
-	// Word list for the CTC search (upper case words); weight 0 = off (plain best path), about 1 = normal, larger = stronger preference.
-	void set_lexicon(const std::vector<std::string> &words);
-	void set_lexicon_weight(double w);
 	void set_gate_db(double db);		// weak signal cut-off: dB below the strongest recent signal (0 = off)
 
 	// Estimated signal-to-noise ratio (dB) of the band around the cursor (peak vs. gap power, last 6 s).

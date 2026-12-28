@@ -1059,11 +1059,6 @@ void cw::deepcw_feed(const double *buf, int len)
 	const int dl = 1;
 	dcw->set_gate_db(0);
 	dcw->set_delay(dl);
-	{	// word list in the CTC search (bottom bar "Lexicon", off by default)
-		static bool lex_loaded = false;
-		if (progdefaults.CWdeeplex && !lex_loaded) { dcw->set_lexicon(spacefix::lexicon()); lex_loaded = true; }
-		dcw->set_lexicon_weight(progdefaults.CWdeeplex ? 1.0 : 0.0);
-	}
 	dcw->set_noise_scale(nk);	// k adapts to the BW: 0.2 (25 Hz) ... 1.0 (150 Hz) ... 5.0 (1000 Hz)
 	if (deepcw_ab_on && !progdefaults.CWdeepcw) { deepcw_ab_on = false; deepcw_ab_ui(false); }
 	{	// test mode (Ctrl+Q): raw text (row A) and the text with the AI text correction (row B) in the RX window

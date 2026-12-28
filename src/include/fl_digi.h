@@ -400,8 +400,6 @@ extern void status_group_A_left(int w);
 extern void autofill_ui_apply(int mask, std::string *call, std::string *name, std::string *qth, std::string *rst, std::string *loc, std::string *rin);
 extern Fl_Check_Button *btnAutoFill;
 extern Fl_Check_Button *btnSpaceFix;
-extern Fl_Check_Button *btnLex;
-extern void cb_btnLex(Fl_Widget *w, void *d);
 extern void cb_btnSpaceFix(Fl_Widget *w, void *d);
 extern void rx_retro(std::string *call);
 extern void rx_retro_final(std::string *call);	// the transmission has paused: all the text is final

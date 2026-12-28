@@ -7,11 +7,10 @@ Unlike the classic decoder, DeepAI does not depend on signal level, squelch or a
 ## Using DeepAI
 
 - **Switch decoder:** click the mode box (CW) to toggle DeepAI / classic decoder. In DeepAI mode the classic-only controls (AFC, SQL, SOM, WPM tracking ...) are greyed out.
-- **Bottom bar:** band filter width BW; transmit WPM (`TX: 25 WPM`); signal bar with `S5 / 8dB` = S report (from the S/N in 500 Hz) / S/N of the dots and dashes against the gaps; check boxes **Auto-fill**, **AI text corr.**, **Lexicon** and TX level attenuator.
+- **Bottom bar:** band filter width BW; transmit WPM (`TX: 25 WPM`); signal bar with `S5 / 8dB` = S report (from the S/N in 500 Hz) / S/N of the dots and dashes against the gaps; check boxes **Auto-fill**, **AI text corr.** and TX level attenuator.
 - **Cursor frame** on the waterfall shows the DeepAI band (red side marks, green centre line).
 - **History decoding:** the last 10-180 s of audio (Configure, default 40 s) are kept; double-click a signal on the waterfall to decode its recent past (Alt + double-click inserts a QSY note instead).
 - **Channels viewer:** several signals are decoded at once; its **Auto** squelch only adds a slow correction to the manual setting (raised by channels that decode clear nonsense, lowered when tones are present but nothing is decoded; spill-over of a strong neighbour is only muted).
-- **Lexicon** (experimental, off by default): the decoder's search prefers readings that spell words of the word list (abbreviations, ham words, names, places); call signs and reports are not penalised. On the test recordings it did not improve the result.
 
 ## Auto-fill (check box in the bottom bar)
 

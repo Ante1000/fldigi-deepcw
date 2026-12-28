@@ -1243,22 +1243,6 @@ std::string retro(const std::string &in, const std::string &call, size_t frozen)
 	return r;
 }
 
-std::vector<std::string> lexicon()
-{
-	std::set<std::string> s;
-	for (std::set<std::string>::const_iterator it = word_set().begin(); it != word_set().end(); ++it) s.insert(*it);
-	for (std::set<std::string>::const_iterator it = strong_set().begin(); it != strong_set().end(); ++it) s.insert(*it);
-	std::vector<std::string> nm; names::all(nm);
-	for (size_t i = 0; i < nm.size(); i++) s.insert(nm[i]);
-	s.insert("K"); s.insert("R");
-	std::vector<std::string> v;
-	for (std::set<std::string>::const_iterator it = s.begin(); it != s.end(); ++it) {
-		bool ok = !it->empty();
-		for (size_t i = 0; i < it->size(); i++) if (!is_alnum((*it)[i])) ok = false;
-		if (ok && it->size() <= 18) v.push_back(*it);
-	}
-	return v;
-}
 bool is_place(const std::string &w) { return place_set().count(w) != 0; }
 bool is_known_word(const std::string &w) { return is_dictword(w); }
 

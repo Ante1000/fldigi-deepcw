@@ -47,12 +47,6 @@ static const std::set<std::string> &name_set()
 	return s;
 }
 
-void all(std::vector<std::string> &out)
-{
-	for (const char *const *p = NAMES; *p; p++) out.push_back(*p);
-	for (const char *const *p = IC_NAMES; *p; p++) out.push_back(*p);
-}
-
 bool is_name(const std::string &w) { return name_set().count(w) != 0; }
 
 std::string guess(const std::vector<std::string> &words, const std::string &my_name, const std::string &skip)

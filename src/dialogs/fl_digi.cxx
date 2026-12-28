@@ -3635,7 +3635,6 @@ Fl_Input2* log_fields[] = {
 
 Fl_Check_Button *btnAutoFill = (Fl_Check_Button *)0;
 Fl_Check_Button *btnSpaceFix = (Fl_Check_Button *)0;
-Fl_Check_Button *btnLex = (Fl_Check_Button *)0;
 Fl_Box *SnBox = (Fl_Box *)0;
 Fl_Box *CtyWarn = (Fl_Box *)0;		// small red "cty.dat missing" at the right of the signal bar (DeepAI bar)
 void cty_warn_update();			// fl_digi_main.cxx
@@ -3843,13 +3842,6 @@ void cb_btnAutoFill(Fl_Widget *w, void *)
 	progdefaults.CWautofill = ((Fl_Check_Button *)w)->value();
 	progdefaults.changed = true;
 	autofill::enable(progdefaults.CWautofill);
-	restoreFocus();
-}
-
-void cb_btnLex(Fl_Widget *w, void *)
-{
-	progdefaults.CWdeeplex = ((Fl_Check_Button *)w)->value();
-	progdefaults.changed = true;		// cw::deepcw_feed passes the setting to the decoder
 	restoreFocus();
 }
 
@@ -9621,7 +9613,6 @@ static void deepcw_ui_set_mode(trx_mode id)
 		cws_group->resize(cws_group->x(), cws_group->y(), cws_group->w() + d, cws_group->h());
 		btnAutoFill->position(btnAutoFill->x() + d, btnAutoFill->y());
 		if (btnSpaceFix) btnSpaceFix->position(btnSpaceFix->x() + d, btnSpaceFix->y());
-		if (btnLex) btnLex->position(btnLex->x() + d, btnLex->y());
 		cntTxLevel->position(cntTxLevel->x() + d, cntTxLevel->y());
 		Fl_Widget *wg = WARNstatus->parent()->parent();
 		wg->position(wg->x() + d, wg->y());
